@@ -47,6 +47,16 @@ services:
       timeout: 5s
       retries: 10
 
+  test:
+    build: .
+    container_name: dilligence-test
+    profiles: ["test"]
+    volumes:
+      - .:/app
+    networks:
+      - dilligence-net
+    command: pytest
+
 volumes:
   postgres_data:
   clickhouse_data:

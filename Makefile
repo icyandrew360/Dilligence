@@ -18,7 +18,7 @@ api:
 	uvicorn sw.api.main:app --reload --host 0.0.0.0 --port 8000
 
 test:
-	pytest
+	$(COMPOSE) run --rm --build test
 
 lint:
 	ruff check sw tests
