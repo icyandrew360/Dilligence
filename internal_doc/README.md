@@ -1,8 +1,6 @@
 
 ## Quickstart
 
-It is recommended that you use a virtual environment.
-
 ### 1. Environment Configuration
 
 Copy the template if you don't already have `env/.env`:
