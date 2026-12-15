@@ -2,10 +2,10 @@ COMPOSE := docker compose --env-file env/.env
 
 .PHONY: db-up db-down db-ps db-logs api test lint
 
-db-up:
+all:
 	$(COMPOSE) up -d
 
-db-down:
+down:
 	$(COMPOSE) down
 
 db-ps:

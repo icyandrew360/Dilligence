@@ -21,8 +21,7 @@ docker compose --env-file env/.env ps
 Or using `make`:
 
 ```bash
-make db-up
-make db-ps
+make all 
 ```
 
 ### 4. Run the API & Verify Connectivity
