@@ -5,9 +5,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from dilligence import __version__
-from dilligence.api.routes.health import router as health_router
-from dilligence.db import db
+from sw.database import __version__
+from sw.database.api.routes.health import router as health_router
+from sw.database.db import db
 
 
 @asynccontextmanager

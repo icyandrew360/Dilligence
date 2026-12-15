@@ -2,8 +2,8 @@
 
 from fastapi.testclient import TestClient
 
-from dilligence.api.main import create_app
-from dilligence.db import get_db
+from sw.database.api.main import create_app
+from sw.database.db import get_db
 
 
 class _HealthyDB:

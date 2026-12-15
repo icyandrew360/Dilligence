@@ -1,6 +1,6 @@
 COMPOSE := docker compose --env-file env/.env
 
-.PHONY: db-up db-down db-ps db-logs api test lint
+.PHONY: all down db-ps db-logs api test lint
 
 all:
 	$(COMPOSE) up -d
@@ -15,10 +15,10 @@ db-logs:
 	$(COMPOSE) logs -f
 
 api:
-	uvicorn dilligence.api.main:app --reload --host 0.0.0.0 --port 8000
+	uvicorn sw.database.api.main:app --reload --host 0.0.0.0 --port 8000
 
 test:
 	pytest
 
 lint:
-	ruff check src tests
+	ruff check sw tests

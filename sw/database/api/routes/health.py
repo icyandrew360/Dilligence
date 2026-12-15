@@ -1,9 +1,7 @@
-"""Health check routes for PostgreSQL and ClickHouse connectivity."""
-
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
 
-from dilligence.db import DatabaseManager, get_db
+from sw.database.db import DatabaseManager, get_db
 
 router = APIRouter(tags=["health"])
 
