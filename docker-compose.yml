@@ -47,6 +47,30 @@ services:
       timeout: 5s
       retries: 10
 
+  api:
+    build: .
+    container_name: dilligence-api
+    restart: unless-stopped
+    env_file:
+      - ./env/.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - .:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    networks:
+      - dilligence-net
+    command: uvicorn sw.api.main:app --reload --host 0.0.0.0 --port 8000
+
   test:
     build: .
     container_name: dilligence-test
