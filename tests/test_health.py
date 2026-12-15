@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 
-from sw.database.api.main import create_app
+from sw.api.main import create_app
 from sw.database.db import get_db
 
 

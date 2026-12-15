@@ -5,8 +5,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from sw.database import __version__
-from sw.database.api.routes.health import router as health_router
+from sw import __version__
+from sw.api.routes.health import router as health_router
 from sw.database.db import db
 
 
