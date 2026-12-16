@@ -75,8 +75,18 @@ services:
     build: .
     container_name: dilligence-test
     profiles: ["test"]
+    env_file:
+      - ./env/.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
     volumes:
       - .:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - dilligence-net
     command: pytest
