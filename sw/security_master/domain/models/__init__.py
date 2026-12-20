@@ -37,6 +37,7 @@ from sw.security_master.domain.models.lineage import (
     InstrumentLineage,
     InstrumentLineageCreate,
     InstrumentLineageUpdate,
+    LineageTraversalStep,
 )
 from sw.security_master.domain.models.listing import (
     Listing,
@@ -66,6 +67,7 @@ __all__ = [
     "IssuerHistoryInput",
     "IssuerHistoryTransition",
     "IssuerUpdate",
+    "LineageTraversalStep",
     "Listing",
     "ListingCreate",
     "ListingIdentifier",

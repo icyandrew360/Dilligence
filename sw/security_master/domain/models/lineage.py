@@ -55,3 +55,13 @@ class InstrumentLineageUpdate(UpdateModel):
     effective_date: date | None = None
     ratio: Decimal | None = Field(default=None, ge=Decimal(0))
     notes: str | None = None
+
+
+class LineageTraversalStep(InstrumentLineage):
+    """Single edge step returned by a WITH RECURSIVE lineage CTE traversal."""
+
+    depth: int
+    path_edge_ids: tuple[UUID, ...]
+    visited_nodes: tuple[UUID, ...]
+    cumulative_ratio: Decimal | None = None
+    is_cycle: bool = False

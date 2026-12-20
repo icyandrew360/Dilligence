@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from typing import Any
 
 from psycopg import errors as pg_errors
 
@@ -38,6 +39,14 @@ class TemporalValidationError(SecurityMasterError):
 
 class DomainConstraintError(SecurityMasterError):
     """Raised when a PostgreSQL CHECK constraint is violated."""
+
+
+class AmbiguousResolutionError(SecurityMasterError):
+    """Raised when a point-in-time lookup matches multiple distinct entities."""
+
+    def __init__(self, message: str, *, matches: Sequence[Any] = ()) -> None:
+        super().__init__(message)
+        self.matches: tuple[Any, ...] = tuple(matches)
 
 
 @asynccontextmanager

@@ -60,3 +60,31 @@ class ListingIdentifierType(StrEnum):
     RIC = "RIC"
     BBG_TICKER = "BBG_TICKER"
     FIGI_EXCHANGE = "FIGI_EXCHANGE"
+
+
+class ResolutionIdentifierType(StrEnum):
+    """Unified identifier schemes supported by point-in-time resolution."""
+
+    ISIN = "ISIN"
+    CUSIP = "CUSIP"
+    FIGI_COMPOSITE = "FIGI_COMPOSITE"
+    SHARE_CLASS_FIGI = "SHARE_CLASS_FIGI"
+    SEDOL = "SEDOL"
+    RIC = "RIC"
+    BBG_TICKER = "BBG_TICKER"
+    FIGI_EXCHANGE = "FIGI_EXCHANGE"
+
+
+class LineageDirection(StrEnum):
+    """Traversal direction over reference.instrument_lineage."""
+
+    FORWARD = "forward"
+    BACKWARD = "backward"
+    BOTH = "both"
+
+
+class UniverseGrain(StrEnum):
+    """Granularity of point-in-time universe queries."""
+
+    LISTING = "listing"
+    INSTRUMENT = "instrument"
