@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
 
@@ -7,7 +9,7 @@ router = APIRouter(tags=["health"])
 
 
 @router.get("/health")
-async def health_check(manager: DatabaseManager = Depends(get_db)) -> JSONResponse:
+async def health_check(manager: Annotated[DatabaseManager, Depends(get_db)]) -> JSONResponse:
     report = await manager.health()
     code = (
         status.HTTP_200_OK

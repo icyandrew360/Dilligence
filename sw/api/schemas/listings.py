@@ -1,0 +1,146 @@
+"""API request and response schemas for listings, tickers, and listing identifiers."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from pydantic import ConfigDict, model_validator
+
+from sw.api.schemas.common import ApiRequestModel
+from sw.security_master.domain.enums import (
+    DelistingReason,
+    ListingIdentifierType,
+    ListingStatus,
+)
+from sw.security_master.domain.models.base import DomainModel, UpperCodeStr
+from sw.security_master.domain.models.identifier import ListingIdentifierTransition
+from sw.security_master.domain.models.listing import (
+    Listing,
+    ListingTicker,
+    ListingTickerTransition,
+    ListingUpdate,
+)
+
+
+class ListingCreateRequest(ApiRequestModel):
+    """Create a listing under an instrument (instrument_id comes from the path)."""
+
+    exchange: UpperCodeStr
+    currency: UpperCodeStr
+    is_primary: bool = False
+    status: ListingStatus = ListingStatus.ACTIVE
+    listed_date: date | None = None
+    delisted_date: date | None = None
+    delisting_reason: DelistingReason | None = None
+    replace_primary: bool = False
+
+    @model_validator(mode="after")
+    def _validate_listing_dates(self) -> ListingCreateRequest:
+        if (
+            self.listed_date is not None
+            and self.delisted_date is not None
+            and self.listed_date > self.delisted_date
+        ):
+            raise ValueError(
+                f"listed_date ({self.listed_date}) cannot be after "
+                f"delisted_date ({self.delisted_date})"
+            )
+        return self
+
+
+class ListingWithTickerCreateRequest(ListingCreateRequest):
+    """Atomically create a listing together with its initial ticker interval."""
+
+    ticker: UpperCodeStr
+    ticker_valid_from: date | None = None
+    ticker_valid_to: date | None = None
+
+    @model_validator(mode="after")
+    def _validate_ticker_dates(self) -> ListingWithTickerCreateRequest:
+        effective_from = self.ticker_valid_from or self.listed_date
+        if effective_from is None:
+            raise ValueError("ticker_valid_from must be provided when listed_date is null")
+        if self.ticker_valid_to is not None and effective_from >= self.ticker_valid_to:
+            raise ValueError(
+                f"ticker_valid_from ({effective_from}) must be strictly before "
+                f"ticker_valid_to ({self.ticker_valid_to})"
+            )
+        return self
+
+
+class ListingWithTickerResponse(DomainModel):
+    """Response bundle for atomic listing + initial ticker creation."""
+
+    listing: Listing
+    ticker: ListingTicker
+
+
+class ListingUpdateRequest(ListingUpdate):
+    """Strict PATCH schema for reference.listing."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class ListingDelistRequest(ApiRequestModel):
+    """Payload for atomically delisting a listing and closing open temporal children."""
+
+    delisted_date: date
+    reason: DelistingReason | None = None
+    close_active_tickers: bool = True
+    close_active_identifiers: bool = True
+
+
+class ListingTickerCreateRequest(ApiRequestModel):
+    """Create a temporal ticker interval (listing_id comes from the path)."""
+
+    ticker: UpperCodeStr
+    valid_from: date
+    valid_to: date | None = None
+
+    @model_validator(mode="after")
+    def _validate_range(self) -> ListingTickerCreateRequest:
+        if self.valid_to is not None and self.valid_from >= self.valid_to:
+            raise ValueError(
+                f"valid_from ({self.valid_from}) must be strictly before "
+                f"valid_to ({self.valid_to})"
+            )
+        return self
+
+
+class ListingTickerTransitionRequest(ListingTickerTransition):
+    """Strict transition schema for reference.listing_ticker."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    require_active: bool = False
+
+
+class ListingIdentifierCreateRequest(ApiRequestModel):
+    """Create a temporal listing_identifier interval (listing_id comes from the path)."""
+
+    identifier_type: ListingIdentifierType
+    identifier_value: UpperCodeStr
+    valid_from: date
+    valid_to: date | None = None
+
+    @model_validator(mode="after")
+    def _validate_range(self) -> ListingIdentifierCreateRequest:
+        if self.valid_to is not None and self.valid_from >= self.valid_to:
+            raise ValueError(
+                f"valid_from ({self.valid_from}) must be strictly before "
+                f"valid_to ({self.valid_to})"
+            )
+        return self
+
+
+class ListingIdentifierTransitionRequest(ListingIdentifierTransition):
+    """Strict transition schema for reference.listing_identifier."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    require_active: bool = False
+
+
+class CloseActiveListingIdentifierRequest(ApiRequestModel):
+    """Close an active listing_identifier matching (listing_id, identifier_type)."""
+
+    identifier_type: ListingIdentifierType
+    valid_to: date
