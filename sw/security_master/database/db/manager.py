@@ -6,9 +6,9 @@ import asyncio
 import logging
 from typing import Any
 
-from sw.database.config import Settings, get_settings
-from sw.database.db.clickhouse import ClickHouseClient
-from sw.database.db.postgres import PostgresClient
+from sw.security_master.database.config import Settings, get_settings
+from sw.security_master.database.db.clickhouse import ClickHouseClient
+from sw.security_master.database.db.postgres import PostgresClient
 
 logger = logging.getLogger(__name__)
 

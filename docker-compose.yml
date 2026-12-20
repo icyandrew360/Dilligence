@@ -11,7 +11,7 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./sw/database/infra/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./sw/security_master/database/infra/postgres/init:/docker-entrypoint-initdb.d:ro
     networks:
       - dilligence-net
     healthcheck:
@@ -38,7 +38,7 @@ services:
         hard: 262144
     volumes:
       - clickhouse_data:/var/lib/clickhouse
-      - ./sw/database/infra/clickhouse/init:/docker-entrypoint-initdb.d:ro
+      - ./sw/security_master/database/infra/clickhouse/init:/docker-entrypoint-initdb.d:ro
     networks:
       - dilligence-net
     healthcheck:

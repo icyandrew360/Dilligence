@@ -7,7 +7,7 @@ from fastapi import FastAPI
 
 from sw import __version__
 from sw.api.routes.health import router as health_router
-from sw.database.db import db
+from sw.security_master.database.db import db
 
 
 @asynccontextmanager

@@ -3,7 +3,7 @@
 from fastapi.testclient import TestClient
 
 from sw.api.main import create_app
-from sw.database.db import get_db
+from sw.security_master.database.db import get_db
 
 
 class _HealthyDB:

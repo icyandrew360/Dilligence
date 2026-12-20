@@ -11,7 +11,7 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
-from sw.database.config import Settings
+from sw.security_master.database.config import Settings
 
 logger = logging.getLogger(__name__)
 

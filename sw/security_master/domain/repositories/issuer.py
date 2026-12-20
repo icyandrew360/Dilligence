@@ -1,0 +1,305 @@
+"""Async repository for reference.issuer and reference.issuer_history."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+from uuid import UUID
+
+from sw.security_master.domain.exceptions import (
+    EntityNotFoundError,
+    TemporalValidationError,
+    translate_pg_errors,
+)
+from sw.security_master.domain.models.base import TemporalTransitionResult
+from sw.security_master.domain.models.issuer import (
+    Issuer,
+    IssuerCreate,
+    IssuerHistory,
+    IssuerHistoryCreate,
+    IssuerHistoryInput,
+    IssuerHistoryTransition,
+    IssuerUpdate,
+)
+from sw.security_master.domain.repositories.base import BaseRepository, pydantic_row
+
+_ISSUER_COLUMNS = "issuer_id, status, created_at, updated_at"
+_ISSUER_UPDATE_COLUMNS = frozenset({"status"})
+
+_ISSUER_HISTORY_COLUMNS = (
+    "issuer_history_id, issuer_id, legal_name, cik, country, "
+    "valid_from, valid_to, created_at, updated_at"
+)
+
+
+class IssuerRepository(BaseRepository):
+    """Data access layer for issuers and their temporal legal-name/CIK history."""
+
+    async def create_issuer(self, data: IssuerCreate | None = None) -> Issuer:
+        payload = data or IssuerCreate()
+        query = f"""
+            INSERT INTO reference.issuer (status)
+            VALUES (%(status)s)
+            RETURNING {_ISSUER_COLUMNS}
+        """
+        row = await self._fetch_one(query, {"status": payload.status}, Issuer)
+        assert row is not None
+        return row
+
+    async def create_issuer_with_history(
+        self,
+        history: IssuerHistoryInput,
+        *,
+        issuer: IssuerCreate | None = None,
+    ) -> tuple[Issuer, IssuerHistory]:
+        """Atomically create an issuer and its initial issuer_history record."""
+        async with self._conn.transaction():
+            created_issuer = await self.create_issuer(issuer)
+            created_history = await self.add_issuer_history(
+                IssuerHistoryCreate(
+                    issuer_id=created_issuer.issuer_id,
+                    legal_name=history.legal_name,
+                    cik=history.cik,
+                    country=history.country,
+                    valid_from=history.valid_from,
+                    valid_to=history.valid_to,
+                )
+            )
+            return created_issuer, created_history
+
+    async def get_issuer(self, issuer_id: UUID) -> Issuer | None:
+        query = f"SELECT {_ISSUER_COLUMNS} FROM reference.issuer WHERE issuer_id = %(issuer_id)s"
+        return await self._fetch_one(query, {"issuer_id": issuer_id}, Issuer)
+
+    async def update_issuer(self, issuer_id: UUID, data: IssuerUpdate) -> Issuer:
+        return await self._patch_by_pk(
+            table="issuer",
+            pk_column="issuer_id",
+            pk_value=issuer_id,
+            columns_sql=_ISSUER_COLUMNS,
+            payload=data,
+            allowed_columns=_ISSUER_UPDATE_COLUMNS,
+            model_cls=Issuer,
+            entity_label="Issuer",
+        )
+
+    async def add_issuer_history(self, data: IssuerHistoryCreate) -> IssuerHistory:
+        query = f"""
+            INSERT INTO reference.issuer_history (
+                issuer_id, legal_name, cik, country, valid_from, valid_to
+            )
+            VALUES (
+                %(issuer_id)s, %(legal_name)s, %(cik)s, %(country)s,
+                %(valid_from)s, %(valid_to)s
+            )
+            RETURNING {_ISSUER_HISTORY_COLUMNS}
+        """
+        row = await self._fetch_one(
+            query,
+            {
+                "issuer_id": data.issuer_id,
+                "legal_name": data.legal_name,
+                "cik": data.cik,
+                "country": data.country,
+                "valid_from": data.valid_from,
+                "valid_to": data.valid_to,
+            },
+            IssuerHistory,
+        )
+        assert row is not None
+        return row
+
+    async def transition_issuer_history(
+        self,
+        issuer_id: UUID,
+        data: IssuerHistoryTransition,
+        *,
+        require_active: bool = False,
+    ) -> TemporalTransitionResult[IssuerHistory]:
+        """Atomically close the active issuer_history row and open the new version."""
+        async with self._conn.transaction(), translate_pg_errors():
+            async with self._conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT issuer_id FROM reference.issuer WHERE issuer_id = %s FOR UPDATE",
+                    (issuer_id,),
+                )
+                if await cur.fetchone() is None:
+                    raise EntityNotFoundError(f"Issuer {issuer_id} not found")
+
+            async with self._conn.cursor(row_factory=pydantic_row(IssuerHistory)) as cur:
+                await cur.execute(
+                    f"""
+                        SELECT {_ISSUER_HISTORY_COLUMNS}
+                        FROM reference.issuer_history
+                        WHERE issuer_id = %s AND valid_to IS NULL
+                        FOR UPDATE
+                        """,
+                    (issuer_id,),
+                )
+                active = await cur.fetchone()
+
+                if active is not None:
+                    if (
+                        active.legal_name == data.legal_name
+                        and active.cik == data.cik
+                        and active.country == data.country
+                        and data.valid_to is None
+                    ):
+                        return TemporalTransitionResult(
+                            closed=None,
+                            opened=active,
+                            changed=False,
+                        )
+                    if data.effective_date <= active.valid_from:
+                        raise TemporalValidationError(
+                            f"effective_date ({data.effective_date}) must be strictly after "
+                            f"active valid_from ({active.valid_from})"
+                        )
+                    await cur.execute(
+                        f"""
+                            UPDATE reference.issuer_history
+                            SET valid_to = %s
+                            WHERE issuer_history_id = %s
+                            RETURNING {_ISSUER_HISTORY_COLUMNS}
+                            """,
+                        (data.effective_date, active.issuer_history_id),
+                    )
+                    closed = await cur.fetchone()
+                else:
+                    if require_active:
+                        raise TemporalValidationError(
+                            f"No active issuer_history found for issuer {issuer_id}"
+                        )
+                    closed = None
+
+                await cur.execute(
+                    f"""
+                        INSERT INTO reference.issuer_history (
+                            issuer_id, legal_name, cik, country, valid_from, valid_to
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s)
+                        RETURNING {_ISSUER_HISTORY_COLUMNS}
+                        """,
+                    (
+                        issuer_id,
+                        data.legal_name,
+                        data.cik,
+                        data.country,
+                        data.effective_date,
+                        data.valid_to,
+                    ),
+                )
+                opened = await cur.fetchone()
+                assert opened is not None
+                return TemporalTransitionResult(closed=closed, opened=opened, changed=True)
+
+    async def close_active_issuer_history(
+        self,
+        issuer_id: UUID,
+        valid_to: date,
+    ) -> IssuerHistory:
+        """Close the currently active issuer_history row by setting its valid_to."""
+        async with self._conn.transaction(), translate_pg_errors():
+            async with self._conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT issuer_id FROM reference.issuer WHERE issuer_id = %s FOR UPDATE",
+                    (issuer_id,),
+                )
+                if await cur.fetchone() is None:
+                    raise EntityNotFoundError(f"Issuer {issuer_id} not found")
+
+            async with self._conn.cursor(row_factory=pydantic_row(IssuerHistory)) as cur:
+                await cur.execute(
+                    f"""
+                        SELECT {_ISSUER_HISTORY_COLUMNS}
+                        FROM reference.issuer_history
+                        WHERE issuer_id = %s AND valid_to IS NULL
+                        FOR UPDATE
+                        """,
+                    (issuer_id,),
+                )
+                active = await cur.fetchone()
+                if active is None:
+                    raise TemporalValidationError(
+                        f"No active issuer_history found for issuer {issuer_id}"
+                    )
+                if valid_to <= active.valid_from:
+                    raise TemporalValidationError(
+                        f"valid_to ({valid_to}) must be strictly after "
+                        f"active valid_from ({active.valid_from})"
+                    )
+                await cur.execute(
+                    f"""
+                        UPDATE reference.issuer_history
+                        SET valid_to = %s
+                        WHERE issuer_history_id = %s
+                        RETURNING {_ISSUER_HISTORY_COLUMNS}
+                        """,
+                    (valid_to, active.issuer_history_id),
+                )
+                closed = await cur.fetchone()
+                assert closed is not None
+                return closed
+
+    async def get_active_issuer_history(self, issuer_id: UUID) -> IssuerHistory | None:
+        query = f"""
+            SELECT {_ISSUER_HISTORY_COLUMNS}
+            FROM reference.issuer_history
+            WHERE issuer_id = %(issuer_id)s AND valid_to IS NULL
+        """
+        return await self._fetch_one(query, {"issuer_id": issuer_id}, IssuerHistory)
+
+    async def list_issuer_history(
+        self,
+        issuer_id: UUID,
+        *,
+        as_of: date | None = None,
+    ) -> list[IssuerHistory]:
+        params: dict[str, Any] = {"issuer_id": issuer_id}
+        if as_of is not None:
+            params["as_of"] = as_of
+            query = f"""
+                SELECT {_ISSUER_HISTORY_COLUMNS}
+                FROM reference.issuer_history
+                WHERE issuer_id = %(issuer_id)s
+                  AND valid_from <= %(as_of)s
+                  AND (valid_to IS NULL OR %(as_of)s < valid_to)
+                ORDER BY valid_from ASC, issuer_history_id ASC
+            """
+        else:
+            query = f"""
+                SELECT {_ISSUER_HISTORY_COLUMNS}
+                FROM reference.issuer_history
+                WHERE issuer_id = %(issuer_id)s
+                ORDER BY valid_from ASC, issuer_history_id ASC
+            """
+        return await self._fetch_all(query, params, IssuerHistory)
+
+    async def find_by_cik(
+        self,
+        cik: str,
+        *,
+        as_of: date | None = None,
+    ) -> list[IssuerHistory]:
+        normalized_cik = cik.strip()
+        if not normalized_cik:
+            raise ValueError("cik must not be empty or whitespace")
+        params: dict[str, Any] = {"cik": normalized_cik}
+        if as_of is not None:
+            params["as_of"] = as_of
+            query = f"""
+                SELECT {_ISSUER_HISTORY_COLUMNS}
+                FROM reference.issuer_history
+                WHERE cik = %(cik)s
+                  AND valid_from <= %(as_of)s
+                  AND (valid_to IS NULL OR %(as_of)s < valid_to)
+                ORDER BY valid_from ASC, issuer_history_id ASC
+            """
+        else:
+            query = f"""
+                SELECT {_ISSUER_HISTORY_COLUMNS}
+                FROM reference.issuer_history
+                WHERE cik = %(cik)s
+                ORDER BY valid_from ASC, issuer_history_id ASC
+            """
+        return await self._fetch_all(query, params, IssuerHistory)

@@ -11,7 +11,7 @@ import polars as pl
 import pyarrow as pa
 from clickhouse_connect.driver.asyncclient import AsyncClient
 
-from sw.database.config import Settings
+from sw.security_master.database.config import Settings
 
 logger = logging.getLogger(__name__)
 
