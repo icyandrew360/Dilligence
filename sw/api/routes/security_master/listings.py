@@ -9,8 +9,9 @@ from uuid import UUID
 from fastapi import APIRouter, Query, status
 
 from sw.api.dependencies import ReadUoWDep, UoWDep
-from sw.api.schemas.common import CaseInsensitiveListingIdentifierType, CloseIntervalRequest
-from sw.api.schemas.listings import (
+from sw.api.schemas.common import CloseIntervalRequest
+from sw.api.schemas.security_master.common import CaseInsensitiveListingIdentifierType
+from sw.api.schemas.security_master.listings import (
     CloseActiveListingIdentifierRequest,
     ListingCreateRequest,
     ListingDelistRequest,

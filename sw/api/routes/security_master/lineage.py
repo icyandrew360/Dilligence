@@ -9,7 +9,10 @@ from uuid import UUID
 from fastapi import APIRouter, Query, status
 
 from sw.api.dependencies import AsOfDateDep, LineageSvcDep, ReadUoWDep, UoWDep
-from sw.api.schemas.lineage import LineageEdgeCreateRequest, LineageEdgeUpdateRequest
+from sw.api.schemas.security_master.lineage import (
+    LineageEdgeCreateRequest,
+    LineageEdgeUpdateRequest,
+)
 from sw.security_master.domain.enums import LineageDirection, LineageEventType
 from sw.security_master.domain.exceptions import EntityNotFoundError
 from sw.security_master.domain.models.lineage import InstrumentLineage

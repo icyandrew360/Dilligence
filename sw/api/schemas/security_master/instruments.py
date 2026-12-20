@@ -7,11 +7,8 @@ from uuid import UUID
 
 from pydantic import ConfigDict
 
-from sw.api.schemas.common import (
-    ApiRequestModel,
-    CaseInsensitiveSecurityIdentifierType,
-    TemporalRequestModel,
-)
+from sw.api.schemas.common import ApiRequestModel, TemporalRequestModel
+from sw.api.schemas.security_master.common import CaseInsensitiveSecurityIdentifierType
 from sw.security_master.domain.enums import InstrumentStatus, SecurityType
 from sw.security_master.domain.models.base import NonEmptyStr, UpperCodeStr
 from sw.security_master.domain.models.identifier import (

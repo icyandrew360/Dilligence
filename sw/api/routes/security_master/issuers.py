@@ -10,7 +10,7 @@ from fastapi import APIRouter, Query, status
 
 from sw.api.dependencies import ReadUoWDep, UoWDep
 from sw.api.schemas.common import CloseIntervalRequest
-from sw.api.schemas.issuers import (
+from sw.api.schemas.security_master.issuers import (
     IssuerCreateRequest,
     IssuerHistoryCreateRequest,
     IssuerHistoryTransitionRequest,

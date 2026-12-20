@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from sw.api.errors import PROBLEM_MEDIA_TYPE
-from sw.api.schemas.resolution import MAX_RESOLUTION_BATCH_SIZE
+from sw.api.schemas.security_master.resolution import MAX_RESOLUTION_BATCH_SIZE
 
 from .conftest import UniqueFactory
 

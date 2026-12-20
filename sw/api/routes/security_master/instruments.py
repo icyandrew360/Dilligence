@@ -9,8 +9,9 @@ from uuid import UUID
 from fastapi import APIRouter, Query, status
 
 from sw.api.dependencies import ReadUoWDep, UoWDep
-from sw.api.schemas.common import CaseInsensitiveSecurityIdentifierType, CloseIntervalRequest
-from sw.api.schemas.instruments import (
+from sw.api.schemas.common import CloseIntervalRequest
+from sw.api.schemas.security_master.common import CaseInsensitiveSecurityIdentifierType
+from sw.api.schemas.security_master.instruments import (
     CloseActiveSecurityIdentifierRequest,
     InstrumentCreateRequest,
     InstrumentUpdateRequest,

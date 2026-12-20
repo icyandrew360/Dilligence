@@ -1,0 +1,23 @@
+"""Aggregated router for all Security Master API v1 endpoints."""
+
+from fastapi import APIRouter
+
+from sw.api.routes.security_master.filings import router as filings_router
+from sw.api.routes.security_master.instruments import router as instruments_router
+from sw.api.routes.security_master.issuers import router as issuers_router
+from sw.api.routes.security_master.lineage import router as lineage_router
+from sw.api.routes.security_master.listings import router as listings_router
+from sw.api.routes.security_master.resolution import router as resolution_router
+from sw.api.routes.security_master.universe import router as universe_router
+
+security_master_router = APIRouter()
+security_master_router.include_router(issuers_router)
+security_master_router.include_router(instruments_router)
+security_master_router.include_router(listings_router)
+security_master_router.include_router(resolution_router)
+security_master_router.include_router(lineage_router)
+security_master_router.include_router(filings_router)
+security_master_router.include_router(universe_router)
+
+__all__ = ["security_master_router"]
+

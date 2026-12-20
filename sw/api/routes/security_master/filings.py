@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Path, Query, Response, status
 
 from sw.api.dependencies import FilingAsOfDep, ReadUoWDep, UoWDep
-from sw.api.schemas.filings import (
+from sw.api.schemas.security_master.filings import (
     FilingCreateRequest,
     FilingUpdateRequest,
     FilingUpsertRequest,

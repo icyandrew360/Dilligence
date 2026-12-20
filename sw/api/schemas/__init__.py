@@ -1,10 +1,7 @@
-"""Shared API schemas package."""
+"""Shared platform-wide API schemas package."""
 
 from sw.api.schemas.common import (
     ApiRequestModel,
-    CaseInsensitiveListingIdentifierType,
-    CaseInsensitiveResolutionIdentifierType,
-    CaseInsensitiveSecurityIdentifierType,
     CloseIntervalRequest,
     HealthResponse,
     ProblemDetail,
@@ -14,9 +11,6 @@ from sw.api.schemas.common import (
 
 __all__ = [
     "ApiRequestModel",
-    "CaseInsensitiveListingIdentifierType",
-    "CaseInsensitiveResolutionIdentifierType",
-    "CaseInsensitiveSecurityIdentifierType",
     "CloseIntervalRequest",
     "HealthResponse",
     "ProblemDetail",

@@ -7,11 +7,8 @@ from uuid import UUID
 
 from pydantic import ConfigDict, model_validator
 
-from sw.api.schemas.common import (
-    ApiRequestModel,
-    CaseInsensitiveListingIdentifierType,
-    TemporalRequestModel,
-)
+from sw.api.schemas.common import ApiRequestModel, TemporalRequestModel
+from sw.api.schemas.security_master.common import CaseInsensitiveListingIdentifierType
 from sw.security_master.domain.enums import DelistingReason, ListingStatus
 from sw.security_master.domain.models.base import DomainModel, UpperCodeStr
 from sw.security_master.domain.models.identifier import (

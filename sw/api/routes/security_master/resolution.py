@@ -7,8 +7,8 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query
 
 from sw.api.dependencies import AsOfDateDep, ResolutionSvcDep
-from sw.api.schemas.common import CaseInsensitiveResolutionIdentifierType
-from sw.api.schemas.resolution import (
+from sw.api.schemas.security_master.common import CaseInsensitiveResolutionIdentifierType
+from sw.api.schemas.security_master.resolution import (
     BatchIdentifierResolveRequest,
     BatchIdentifierResolveResponse,
     BatchTickerResolveRequest,

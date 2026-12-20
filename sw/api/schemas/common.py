@@ -1,37 +1,11 @@
-"""Shared API request/response schemas and query validation helpers."""
+"""Domain-agnostic shared API request and response schemas."""
 
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated, Any
+from typing import Any
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, model_validator
-
-from sw.security_master.domain.enums import (
-    ListingIdentifierType,
-    ResolutionIdentifierType,
-    SecurityIdentifierType,
-)
-
-
-def _uppercase_if_str(value: object) -> object:
-    if isinstance(value, str):
-        return value.strip().upper()
-    return value
-
-
-CaseInsensitiveResolutionIdentifierType = Annotated[
-    ResolutionIdentifierType,
-    BeforeValidator(_uppercase_if_str),
-]
-CaseInsensitiveSecurityIdentifierType = Annotated[
-    SecurityIdentifierType,
-    BeforeValidator(_uppercase_if_str),
-]
-CaseInsensitiveListingIdentifierType = Annotated[
-    ListingIdentifierType,
-    BeforeValidator(_uppercase_if_str),
-]
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class ApiRequestModel(BaseModel):
