@@ -1,5 +1,7 @@
 """FastAPI application entrypoint."""
 
+from __future__ import annotations
+
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -7,32 +9,42 @@ from fastapi import FastAPI
 
 from sw import __version__
 from sw.api.errors import register_exception_handlers
+from sw.api.middleware import RequestContextMiddleware
 from sw.api.routes import api_v1_router
 from sw.api.routes.health import router as health_router
-from sw.security_master.database.db import db
+from sw.security_master.database.db import DatabaseManager, get_db, get_postgres
 
 
-@asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    await db.connect()
-    try:
-        yield
-    finally:
-        await db.close()
+def create_app(database: DatabaseManager | None = None) -> FastAPI:
+    """Create and configure a FastAPI application instance."""
 
+    @asynccontextmanager
+    async def lifespan(app_instance: FastAPI) -> AsyncIterator[None]:
+        target_db = database if database is not None else get_db()
+        app_instance.state.db = target_db
+        await target_db.connect()
+        try:
+            yield
+        finally:
+            await target_db.close()
 
-def create_app() -> FastAPI:
-    app = FastAPI(
+    application = FastAPI(
         title="Dilligence API",
         version=__version__,
         description="Point-in-time quantitative investment research & portfolio construction API",
         lifespan=lifespan,
     )
-    register_exception_handlers(app)
-    app.include_router(health_router)
-    app.include_router(api_v1_router)
+    if database is not None:
+        application.state.db = database
+        application.dependency_overrides[get_db] = lambda: database
+        application.dependency_overrides[get_postgres] = lambda: database.postgres
 
-    @app.get("/", tags=["meta"])
+    application.add_middleware(RequestContextMiddleware)
+    register_exception_handlers(application)
+    application.include_router(health_router)
+    application.include_router(api_v1_router)
+
+    @application.get("/", tags=["meta"])
     async def root() -> dict[str, str]:
         return {
             "service": "dilligence",
@@ -42,7 +54,7 @@ def create_app() -> FastAPI:
             "health": "/health",
         }
 
-    return app
+    return application
 
 
 app = create_app()

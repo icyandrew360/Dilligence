@@ -8,7 +8,7 @@ from uuid import UUID
 
 from psycopg.rows import dict_row
 
-from sw.security_master.domain.exceptions import translate_pg_errors
+from sw.security_master.domain.exceptions import InvalidQueryError, translate_pg_errors
 from sw.security_master.domain.models.base import normalize_code
 from sw.security_master.domain.models.filing import Filing, FilingCreate, FilingUpdate
 from sw.security_master.domain.repositories.base import BaseRepository
@@ -105,7 +105,7 @@ class FilingRepository(BaseRepository):
     async def get_by_accession(self, accession_number: str) -> Filing | None:
         normalized = accession_number.strip()
         if not normalized:
-            raise ValueError("accession_number must not be empty or whitespace")
+            raise InvalidQueryError("accession_number must not be empty or whitespace")
         query = f"""
             SELECT {_FILING_COLUMNS}
             FROM reference.filing
@@ -136,9 +136,9 @@ class FilingRepository(BaseRepository):
     ) -> list[Filing]:
         """List filings for an issuer with optional form type and point-in-time accepted_at cap."""
         if limit < 1:
-            raise ValueError("limit must be >= 1")
+            raise InvalidQueryError("limit must be >= 1")
         if offset < 0:
-            raise ValueError("offset must be >= 0")
+            raise InvalidQueryError("offset must be >= 0")
 
         params: dict[str, Any] = {
             "issuer_id": issuer_id,
@@ -151,7 +151,7 @@ class FilingRepository(BaseRepository):
             clauses.append("filing_type = %(filing_type)s")
         if as_of is not None:
             if as_of.tzinfo is None or as_of.utcoffset() is None:
-                raise ValueError("as_of must be a timezone-aware datetime")
+                raise InvalidQueryError("as_of must be a timezone-aware datetime")
             params["as_of"] = as_of
             clauses.append("accepted_at <= %(as_of)s")
 

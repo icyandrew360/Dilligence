@@ -12,7 +12,7 @@ from uuid import UUID
 from psycopg import AsyncConnection
 
 from sw.security_master.domain.enums import LineageDirection, LineageEventType
-from sw.security_master.domain.exceptions import EntityNotFoundError
+from sw.security_master.domain.exceptions import EntityNotFoundError, InvalidQueryError
 from sw.security_master.domain.models.instrument import Instrument
 from sw.security_master.domain.models.lineage import InstrumentLineage, LineageTraversalStep
 from sw.security_master.domain.repositories.instrument import InstrumentRepository
@@ -56,7 +56,7 @@ def _multiply_ratio(current: Decimal | None, edge_ratio: Decimal | None) -> Deci
 
 def _validate_date_bounds(from_date: date | None, as_of_date: date | None) -> None:
     if from_date is not None and as_of_date is not None and from_date > as_of_date:
-        raise ValueError(
+        raise InvalidQueryError(
             f"from_date ({from_date}) cannot be after as_of_date ({as_of_date})"
         )
 
@@ -158,7 +158,9 @@ class LineageService(BaseReadService):
         stepping back from ``instrument_id`` to each earliest predecessor).
         """
         if direction == LineageDirection.BOTH:
-            raise ValueError("get_lineage_paths requires direction=FORWARD or direction=BACKWARD")
+            raise InvalidQueryError(
+                "get_lineage_paths requires direction=FORWARD or direction=BACKWARD"
+            )
         _validate_date_bounds(from_date, as_of_date)
         event_type_tuple = tuple(event_types) if event_types is not None else None
 

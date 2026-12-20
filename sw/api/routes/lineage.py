@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, status
 
-from sw.api.dependencies import AsOfDateDep, LineageSvcDep, UoWDep
+from sw.api.dependencies import AsOfDateDep, LineageSvcDep, ReadUoWDep, UoWDep
 from sw.api.schemas.lineage import LineageEdgeCreateRequest, LineageEdgeUpdateRequest
 from sw.security_master.domain.enums import LineageDirection, LineageEventType
 from sw.security_master.domain.exceptions import EntityNotFoundError
@@ -31,7 +31,7 @@ async def create_lineage_edge(
 
 
 @router.get("/lineage/{lineage_id}", response_model=InstrumentLineage)
-async def get_lineage_edge(lineage_id: UUID, uow: UoWDep) -> InstrumentLineage:
+async def get_lineage_edge(lineage_id: UUID, uow: ReadUoWDep) -> InstrumentLineage:
     edge = await uow.lineage.get_lineage_edge(lineage_id)
     if edge is None:
         raise EntityNotFoundError(f"InstrumentLineage {lineage_id} not found")
@@ -53,7 +53,7 @@ async def update_lineage_edge(
 )
 async def list_lineage_successors(
     instrument_id: UUID,
-    uow: UoWDep,
+    uow: ReadUoWDep,
     as_of: Annotated[
         date | None,
         Query(description="Include outgoing edges with effective_date <= as_of."),
@@ -70,7 +70,7 @@ async def list_lineage_successors(
 )
 async def list_lineage_predecessors(
     instrument_id: UUID,
-    uow: UoWDep,
+    uow: ReadUoWDep,
     as_of: Annotated[
         date | None,
         Query(description="Include incoming edges with effective_date <= as_of."),
@@ -117,7 +117,10 @@ async def traverse_lineage_graph(
 async def get_lineage_paths(
     instrument_id: UUID,
     svc: LineageSvcDep,
-    direction: Annotated[LineageDirection, Query()] = LineageDirection.FORWARD,
+    direction: Annotated[
+        Literal[LineageDirection.FORWARD, LineageDirection.BACKWARD],
+        Query(),
+    ] = LineageDirection.FORWARD,
     as_of: Annotated[
         date | None,
         Query(description="Upper effective_date bound (YYYY-MM-DD)."),

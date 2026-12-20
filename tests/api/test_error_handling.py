@@ -1,16 +1,27 @@
-"""Unit tests for RFC 9457 error translation and PIT query parameter parsers."""
+"""Unit tests for RFC 9457 error translation, middleware, and PIT query parameter parsers."""
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, date, datetime
+from typing import Annotated
 from uuid import uuid4
 
 import httpx
+import psycopg
+import psycopg_pool
 import pytest
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Query
+from pydantic import BaseModel
 
-from sw.api.dependencies import get_universe_filter, parse_filing_as_of, resolve_as_of_date
+import sw.api.dependencies as api_deps
+from sw.api.dependencies import (
+    get_universe_filter,
+    parse_filing_as_of,
+    resolve_as_of_date,
+)
 from sw.api.errors import PROBLEM_MEDIA_TYPE, register_exception_handlers
+from sw.api.middleware import RequestContextMiddleware
 from sw.security_master.domain.enums import SecurityType, UniverseGrain
 from sw.security_master.domain.exceptions import (
     AmbiguousResolutionError,
@@ -18,15 +29,22 @@ from sw.security_master.domain.exceptions import (
     DuplicateEntityError,
     EntityNotFoundError,
     ForeignKeyViolationError,
+    InvalidQueryError,
     SecurityMasterError,
     TemporalOverlapError,
     TemporalValidationError,
 )
-from sw.security_master.services.models import ResolvedSecurity
+from sw.security_master.domain.models.base import UpperCodeStr
+from sw.security_master.services.models import ResolvedSecurity, UniverseFilter
+
+
+class _StrictModel(BaseModel):
+    count: int
 
 
 def _build_error_test_app() -> FastAPI:
     app = FastAPI()
+    app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)
 
     @app.get("/err/not-found")
@@ -54,13 +72,17 @@ def _build_error_test_app() -> FastAPI:
             instrument_id=uuid4(),
             listing_id=uuid4(),
             matched_scheme="TICKER",
-            matched_value="SHOP",
+            matched_value="TSYM",
             exchange="XNYS",
             currency="USD",
-            ticker="SHOP",
+            ticker="TSYM",
             security_type=SecurityType.COMMON_STOCK,
         )
-        raise AmbiguousResolutionError("Ticker matched multiple exchanges", matches=[match])
+        raise AmbiguousResolutionError(
+            "Ticker matched multiple exchanges",
+            matches=[match],
+            item_index=2,
+        )
 
     @app.get("/err/temporal-validation")
     async def err_temporal_validation() -> None:
@@ -80,13 +102,43 @@ def _build_error_test_app() -> FastAPI:
             constraint_name="chk_listing_dates",
         )
 
-    @app.get("/err/value")
-    async def err_value() -> None:
-        raise ValueError("start_date cannot be after end_date")
+    @app.get("/err/invalid-query")
+    async def err_invalid_query() -> None:
+        raise InvalidQueryError("start_date cannot be after end_date")
 
     @app.get("/err/base")
     async def err_base() -> None:
-        raise SecurityMasterError("Unexpected domain error")
+        raise SecurityMasterError("secret internal SQL state", constraint_name="internal_secret")
+
+    @app.get("/err/raw-value-error")
+    async def err_raw_value_error() -> None:
+        raise ValueError("internal bug should not become 422")
+
+    @app.get("/err/corrupt-db-row")
+    async def err_corrupt_db_row() -> None:
+        _StrictModel.model_validate({"count": "not-an-int"})
+
+    @app.get("/err/pool-timeout")
+    async def err_pool_timeout() -> None:
+        raise psycopg_pool.PoolTimeout("pool exhausted for dsn=secret")
+
+    @app.get("/err/operational")
+    async def err_operational() -> None:
+        raise psycopg.OperationalError("connection refused to secret host")
+
+    @app.get("/err/query-timeout")
+    async def err_query_timeout() -> None:
+        raise psycopg.errors.QueryCanceled("canceling statement due to statement timeout")
+
+    @app.get("/echo/ticker")
+    async def echo_ticker(ticker: Annotated[UpperCodeStr, Query()]) -> dict[str, str]:
+        return {"ticker": ticker}
+
+    @app.get("/echo/universe-filter")
+    async def echo_universe_filter(
+        filt: Annotated[UniverseFilter, Depends(get_universe_filter)],
+    ) -> dict[str, object]:
+        return filt.model_dump(mode="json")
 
     return app
 
@@ -100,8 +152,10 @@ def _build_error_test_app() -> FastAPI:
         ("/err/temporal-validation", 409, "temporal_validation_error", None),
         ("/err/fk", 409, "foreign_key_violation", "fk_instrument_issuer"),
         ("/err/domain-constraint", 422, "domain_constraint_violation", "chk_listing_dates"),
-        ("/err/value", 422, "validation_error", None),
-        ("/err/base", 500, "security_master_error", None),
+        ("/err/invalid-query", 422, "validation_error", None),
+        ("/err/pool-timeout", 503, "service_unavailable", None),
+        ("/err/operational", 503, "service_unavailable", None),
+        ("/err/query-timeout", 504, "query_timeout", None),
     ],
 )
 async def test_exception_mapping(
@@ -115,22 +169,57 @@ async def test_exception_mapping(
         transport=httpx.ASGITransport(app=app),
         base_url="http://test",
     ) as async_client:
-        resp = await async_client.get(path)
+        resp = await async_client.get(path, headers={"X-Request-ID": "req-test-123"})
 
     assert resp.status_code == expected_status
     assert resp.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+    assert resp.headers["x-request-id"] == "req-test-123"
     body = resp.json()
     assert body["type"] == f"urn:dilligence:error:{expected_code}"
     assert body["status"] == expected_status
     assert body["code"] == expected_code
+    assert body["instance"] == "urn:dilligence:request:req-test-123"
     assert body["detail"]
+    assert "secret" not in body["detail"]
     if expected_constraint is not None:
         assert body["constraint"] == expected_constraint
     else:
         assert "constraint" not in body
 
 
-async def test_ambiguous_resolution_includes_matches() -> None:
+async def test_unrecognized_security_master_error_logs_and_hides_internal_detail(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = _build_error_test_app()
+    with caplog.at_level(logging.ERROR, logger="sw.api.errors"):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as async_client:
+            resp = await async_client.get("/err/base")
+
+    assert resp.status_code == 500
+    assert resp.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+    body = resp.json()
+    assert body["code"] == "security_master_error"
+    assert "secret internal SQL state" not in body["detail"]
+    assert "constraint" not in body
+    assert any("Unhandled SecurityMasterError" in rec.message for rec in caplog.records)
+
+
+@pytest.mark.parametrize("path", ["/err/raw-value-error", "/err/corrupt-db-row"])
+async def test_internal_value_and_pydantic_errors_are_not_masked_as_422(path: str) -> None:
+    app = _build_error_test_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://test",
+    ) as async_client:
+        resp = await async_client.get(path)
+
+    assert resp.status_code == 500
+
+
+async def test_ambiguous_resolution_includes_matches_and_item_index() -> None:
     app = _build_error_test_app()
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
@@ -142,14 +231,108 @@ async def test_ambiguous_resolution_includes_matches() -> None:
     assert resp.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
     body = resp.json()
     assert body["code"] == "ambiguous_resolution"
+    assert body["item_index"] == 2
     assert len(body["matches"]) == 1
-    assert body["matches"][0]["ticker"] == "SHOP"
+    assert body["matches"][0]["ticker"] == "TSYM"
     assert body["matches"][0]["exchange"] == "XNYS"
 
 
-def test_resolve_as_of_date_defaults_to_utc_today() -> None:
+async def test_request_validation_and_http_exceptions_use_problem_json() -> None:
+    app = _build_error_test_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as async_client:
+        # Missing required query parameter -> 422 ProblemDetail with errors list
+        val_resp = await async_client.get("/echo/ticker")
+        assert val_resp.status_code == 422
+        assert val_resp.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+        val_body = val_resp.json()
+        assert val_body["code"] == "validation_error"
+        assert val_body["errors"]
+
+        # Whitespace-only query param rejected cleanly at FastAPI boundary
+        ws_resp = await async_client.get("/echo/ticker", params={"ticker": "   "})
+        assert ws_resp.status_code == 422
+        assert ws_resp.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+        assert ws_resp.json()["code"] == "validation_error"
+
+        # Unknown route -> 404 ProblemDetail
+        not_found = await async_client.get("/does-not-exist")
+        assert not_found.status_code == 404
+        assert not_found.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+        assert not_found.json()["code"] == "not_found"
+
+        # Method not allowed -> 405 ProblemDetail preserving Allow header
+        method_err = await async_client.post("/echo/ticker")
+        assert method_err.status_code == 405
+        assert method_err.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+        assert method_err.json()["code"] == "method_not_allowed"
+        assert "allow" in method_err.headers
+
+
+async def test_universe_filter_fastapi_query_parsing() -> None:
+    app = _build_error_test_app()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+    ) as async_client:
+        # Omitted query params preserve None defaults
+        defaults = await async_client.get("/echo/universe-filter")
+        assert defaults.status_code == 200
+        assert defaults.json() == {
+            "exchanges": None,
+            "security_types": None,
+            "currencies": None,
+            "countries": None,
+            "grain": UniverseGrain.LISTING,
+            "require_active_ticker": False,
+            "preferred_exchanges": None,
+        }
+
+        # Multi-value params normalize to uppercase tuples
+        populated = await async_client.get(
+            "/echo/universe-filter",
+            params=[
+                ("exchanges", "xnas"),
+                ("exchanges", "xnys"),
+                ("currencies", "usd"),
+                ("countries", "us"),
+                ("grain", "instrument"),
+                ("require_active_ticker", "true"),
+                ("preferred_exchanges", "xnys"),
+            ],
+        )
+        assert populated.status_code == 200
+        assert populated.json() == {
+            "exchanges": ["XNAS", "XNYS"],
+            "security_types": None,
+            "currencies": ["USD"],
+            "countries": ["US"],
+            "grain": "instrument",
+            "require_active_ticker": True,
+            "preferred_exchanges": ["XNYS"],
+        }
+
+        # Empty or whitespace-only collection item -> 422 ProblemDetail (not 500)
+        for bad_qs in ("?exchanges=", "?exchanges=%20", "?currencies="):
+            bad_resp = await async_client.get(f"/echo/universe-filter{bad_qs}")
+            assert bad_resp.status_code == 422
+            assert bad_resp.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+            assert bad_resp.json()["code"] == "validation_error"
+
+
+def test_resolve_as_of_date_uses_clock_deterministically(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz: object = None) -> _FixedDateTime:
+            return cls(2025, 6, 15, 23, 59, 59, tzinfo=UTC)
+
+    monkeypatch.setattr(api_deps, "datetime", _FixedDateTime)
     assert resolve_as_of_date(date(2024, 6, 15)) == date(2024, 6, 15)
-    assert resolve_as_of_date(None) == datetime.now(UTC).date()
+    assert resolve_as_of_date(None) == date(2025, 6, 15)
 
 
 def test_parse_filing_as_of_variants() -> None:
@@ -160,27 +343,14 @@ def test_parse_filing_as_of_variants() -> None:
     parsed = parse_filing_as_of("2025-03-15T16:30:00Z")
     assert parsed == datetime(2025, 3, 15, 16, 30, 0, tzinfo=UTC)
 
-    with pytest.raises(ValueError, match="timezone-aware"):
+    with pytest.raises(InvalidQueryError, match="timezone-aware"):
         parse_filing_as_of("2025-03-15T16:30:00")
 
-    with pytest.raises(ValueError, match="empty"):
+    with pytest.raises(InvalidQueryError, match="empty"):
         parse_filing_as_of("   ")
 
+    with pytest.raises(InvalidQueryError, match="Invalid as_of"):
+        parse_filing_as_of("not-a-timestamp")
 
-def test_get_universe_filter_preserves_none_defaults() -> None:
-    filt = get_universe_filter(
-        exchanges=None,
-        security_types=None,
-        currencies=None,
-        countries=None,
-        grain=UniverseGrain.LISTING,
-        require_active_ticker=False,
-        preferred_exchanges=None,
-    )
-    assert filt.exchanges is None
-    assert filt.security_types is None
-    assert filt.currencies is None
-    assert filt.countries is None
-    assert filt.preferred_exchanges is None
-    assert filt.grain == UniverseGrain.LISTING
-    assert filt.require_active_ticker is False
+    with pytest.raises(InvalidQueryError, match="Invalid as_of"):
+        parse_filing_as_of("2025-02-30")

@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Path, Query, Response, status
 
-from sw.api.dependencies import FilingAsOfDep, UoWDep
+from sw.api.dependencies import FilingAsOfDep, ReadUoWDep, UoWDep
 from sw.api.schemas.filings import (
     FilingCreateRequest,
     FilingUpdateRequest,
@@ -15,7 +15,8 @@ from sw.api.schemas.filings import (
     FilingUpsertResponse,
 )
 from sw.security_master.domain.exceptions import EntityNotFoundError
-from sw.security_master.domain.models.filing import Filing, FilingCreate
+from sw.security_master.domain.models.base import NonEmptyStr, UpperCodeStr
+from sw.security_master.domain.models.filing import Filing
 
 router = APIRouter(tags=["filings"])
 
@@ -28,30 +29,31 @@ async def create_filing(payload: FilingCreateRequest, uow: UoWDep) -> Filing:
 @router.put(
     "/filings/by-accession/{accession_number}",
     response_model=FilingUpsertResponse,
+    responses={
+        status.HTTP_201_CREATED: {
+            "model": FilingUpsertResponse,
+            "description": "Filing created",
+        }
+    },
 )
 async def upsert_filing_by_accession(
-    accession_number: str,
+    accession_number: Annotated[NonEmptyStr, Path(description="Unique SEC accession number.")],
     payload: FilingUpsertRequest,
     response: Response,
     uow: UoWDep,
 ) -> FilingUpsertResponse:
     filing, created = await uow.filings.upsert_filing_by_accession(
-        FilingCreate(
-            issuer_id=payload.issuer_id,
-            accession_number=accession_number,
-            filing_type=payload.filing_type,
-            period_end_date=payload.period_end_date,
-            filing_date=payload.filing_date,
-            accepted_at=payload.accepted_at,
-            source_url=payload.source_url,
-        )
+        payload.to_domain(accession_number)
     )
     response.status_code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
     return FilingUpsertResponse(filing=filing, created=created)
 
 
 @router.get("/filings/by-accession/{accession_number}", response_model=Filing)
-async def get_filing_by_accession(accession_number: str, uow: UoWDep) -> Filing:
+async def get_filing_by_accession(
+    accession_number: Annotated[NonEmptyStr, Path(description="Unique SEC accession number.")],
+    uow: ReadUoWDep,
+) -> Filing:
     filing = await uow.filings.get_by_accession(accession_number)
     if filing is None:
         raise EntityNotFoundError(f"Filing with accession '{accession_number}' not found")
@@ -59,7 +61,7 @@ async def get_filing_by_accession(accession_number: str, uow: UoWDep) -> Filing:
 
 
 @router.get("/filings/{filing_id}", response_model=Filing)
-async def get_filing(filing_id: UUID, uow: UoWDep) -> Filing:
+async def get_filing(filing_id: UUID, uow: ReadUoWDep) -> Filing:
     filing = await uow.filings.get_filing(filing_id)
     if filing is None:
         raise EntityNotFoundError(f"Filing {filing_id} not found")
@@ -79,9 +81,9 @@ async def update_filing(
 async def list_filings_by_issuer(
     issuer_id: UUID,
     as_of: FilingAsOfDep,
-    uow: UoWDep,
+    uow: ReadUoWDep,
     filing_type: Annotated[
-        str | None,
+        UpperCodeStr | None,
         Query(description="Optional regulatory form type filter (e.g., 10-K, 10-Q)."),
     ] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,

@@ -23,17 +23,27 @@ class PostgresClient:
         self._settings = settings
         self._pool: AsyncConnectionPool | None = None
 
-    async def connect(self) -> None:
+    @property
+    def statement_timeout_ms(self) -> int:
+        return self._settings.postgres_statement_timeout_ms
+
+    async def connect(self, *, wait: bool | None = None) -> None:
         if self._pool is not None:
             return
-        self._pool = AsyncConnectionPool(
+        should_wait = self._settings.should_fail_fast_on_connect if wait is None else wait
+        pool = AsyncConnectionPool(
             conninfo=self._settings.postgres_dsn,
             min_size=self._settings.postgres_pool_min_size,
             max_size=self._settings.postgres_pool_max_size,
             open=False,
             kwargs={"connect_timeout": 5},
         )
-        await self._pool.open(wait=False)
+        try:
+            await pool.open(wait=should_wait)
+        except BaseException:
+            await pool.close()
+            raise
+        self._pool = pool
 
     async def close(self) -> None:
         if self._pool is not None:
@@ -51,11 +61,10 @@ class PostgresClient:
     async def ping(self) -> dict[str, Any]:
         start = time.perf_counter()
         try:
-            async with self.connection(timeout=3.0) as conn:
-                async with conn.cursor() as cur:
-                    await cur.execute("SELECT 1")
-                    row = await cur.fetchone()
-                    ok = row is not None and row[0] == 1
+            async with self.connection(timeout=3.0) as conn, conn.cursor() as cur:
+                await cur.execute("SELECT 1")
+                row = await cur.fetchone()
+                ok = row is not None and row[0] == 1
             latency_ms = round((time.perf_counter() - start) * 1000, 2)
             return {"ok": ok, "latency_ms": latency_ms}
         except Exception as exc:

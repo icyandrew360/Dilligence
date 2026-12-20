@@ -9,13 +9,18 @@ from typing import Any
 from uuid import UUID
 
 from psycopg import AsyncConnection
+from psycopg.rows import BaseRowFactory, RowMaker, dict_row
 
 from sw.security_master.domain.enums import (
     ListingIdentifierType,
     ResolutionIdentifierType,
     SecurityIdentifierType,
 )
-from sw.security_master.domain.exceptions import AmbiguousResolutionError
+from sw.security_master.domain.exceptions import (
+    AmbiguousResolutionError,
+    InvalidQueryError,
+    translate_pg_errors,
+)
 from sw.security_master.domain.models.base import DomainModel, normalize_code
 from sw.security_master.domain.repositories.instrument import InstrumentRepository
 from sw.security_master.services._base import BaseReadService
@@ -43,10 +48,20 @@ _SECURITY_IDENTIFIER_SCHEMES = frozenset(
 )
 
 
-class _IndexedResolvedSecurity(ResolvedSecurity):
-    """Internal row projection carrying the caller's batch slot index."""
+def _indexed_resolved_security_row() -> BaseRowFactory[tuple[int, ResolvedSecurity]]:
+    """Row factory that extracts batch index ``idx`` and validates ResolvedSecurity once."""
 
-    idx: int
+    def factory(cursor: Any) -> RowMaker[tuple[int, ResolvedSecurity]]:
+        make_dict = dict_row(cursor)
+
+        def make_row(values: Sequence[Any]) -> tuple[int, ResolvedSecurity]:
+            raw = make_dict(values)
+            idx = int(raw.pop("idx"))
+            return idx, ResolvedSecurity.model_validate(raw)
+
+        return make_row
+
+    return factory
 
 
 class _IssuerHistoryRow(DomainModel):
@@ -218,7 +233,7 @@ class ResolutionService(BaseReadService):
             ORDER BY q.idx ASC, l.exchange ASC, l.listing_id ASC
         """
         async with self._connection() as conn:
-            rows = await self._fetch_all(
+            rows = await self._fetch_indexed_resolved(
                 conn,
                 query,
                 {
@@ -227,14 +242,11 @@ class ResolutionService(BaseReadService):
                     "exchanges": exchanges,
                     "as_of_dates": as_of_dates,
                 },
-                _IndexedResolvedSecurity,
             )
 
         grouped: dict[int, list[ResolvedSecurity]] = defaultdict(list)
-        for row in rows:
-            grouped[row.idx].append(
-                ResolvedSecurity.model_validate(row.model_dump(exclude={"idx"}))
-            )
+        for idx, resolved in rows:
+            grouped[idx].append(resolved)
 
         results: list[ResolvedSecurity | None] = [None] * len(keys)
         for idx, matches in grouped.items():
@@ -245,6 +257,7 @@ class ResolutionService(BaseReadService):
                     f"Batch item {idx}: ticker '{key.ticker}' on {key.as_of_date} matched "
                     f"multiple exchanges ({ex_list}); specify exchange to disambiguate",
                     matches=matches,
+                    item_index=idx,
                 )
             results[idx] = matches[0]
         return results
@@ -322,30 +335,26 @@ class ResolutionService(BaseReadService):
         results: list[ResolvedSecurity | None] = [None] * len(keys)
         async with self._connection(repeatable_read=True) as conn:
             if listing_batch:
-                for row in await self._resolve_listing_identifiers_batch(conn, listing_batch):
-                    results[row.idx] = ResolvedSecurity.model_validate(
-                        row.model_dump(exclude={"idx"})
-                    )
+                for idx, resolved in await self._resolve_listing_identifiers_batch(
+                    conn, listing_batch
+                ):
+                    results[idx] = resolved
             if security_batch:
-                for row in await self._resolve_security_identifiers_batch(
+                for idx, resolved in await self._resolve_security_identifiers_batch(
                     conn,
                     security_batch,
                     resolve_canonical_listing=resolve_canonical_listing,
                     preferred_exchanges=pref_exchanges,
                 ):
-                    results[row.idx] = ResolvedSecurity.model_validate(
-                        row.model_dump(exclude={"idx"})
-                    )
+                    results[idx] = resolved
             if figi_batch:
-                for row in await self._resolve_share_class_figis_batch(
+                for idx, resolved in await self._resolve_share_class_figis_batch(
                     conn,
                     figi_batch,
                     resolve_canonical_listing=resolve_canonical_listing,
                     preferred_exchanges=pref_exchanges,
                 ):
-                    results[row.idx] = ResolvedSecurity.model_validate(
-                        row.model_dump(exclude={"idx"})
-                    )
+                    results[idx] = resolved
         return results
 
     async def resolve_issuer_by_cik(
@@ -358,7 +367,7 @@ class ResolutionService(BaseReadService):
         """Resolve an SEC CIK point-in-time to its canonical issuer (and optional instruments)."""
         normalized_cik = cik.strip()
         if not normalized_cik:
-            raise ValueError("cik must not be empty or whitespace")
+            raise InvalidQueryError("cik must not be empty or whitespace")
 
         query = """
             SELECT
@@ -610,11 +619,24 @@ class ResolutionService(BaseReadService):
             ResolvedSecurity,
         )
 
+    async def _fetch_indexed_resolved(
+        self,
+        conn: AsyncConnection[Any],
+        query: str,
+        params: dict[str, Any],
+    ) -> list[tuple[int, ResolvedSecurity]]:
+        async with (
+            translate_pg_errors(),
+            conn.cursor(row_factory=_indexed_resolved_security_row()) as cur,
+        ):
+            await cur.execute(query, params)
+            return await cur.fetchall()
+
     async def _resolve_listing_identifiers_batch(
         self,
         conn: AsyncConnection[Any],
         batch: list[tuple[int, IdentifierLookupKey]],
-    ) -> list[_IndexedResolvedSecurity]:
+    ) -> list[tuple[int, ResolvedSecurity]]:
         query = """
             WITH input_keys AS (
                 SELECT *
@@ -666,7 +688,7 @@ class ResolutionService(BaseReadService):
              AND daterange(ih.valid_from, ih.valid_to, '[)') @> q.as_of_date
             ORDER BY q.idx ASC
         """
-        return await self._fetch_all(
+        return await self._fetch_indexed_resolved(
             conn,
             query,
             {
@@ -678,7 +700,6 @@ class ResolutionService(BaseReadService):
                 ],
                 "as_of_dates": [k.as_of_date for _, k in batch],
             },
-            _IndexedResolvedSecurity,
         )
 
     async def _resolve_security_identifiers_batch(
@@ -688,7 +709,7 @@ class ResolutionService(BaseReadService):
         *,
         resolve_canonical_listing: bool,
         preferred_exchanges: list[str] | None,
-    ) -> list[_IndexedResolvedSecurity]:
+    ) -> list[tuple[int, ResolvedSecurity]]:
         query = """
             WITH input_keys AS (
                 SELECT *
@@ -761,7 +782,7 @@ class ResolutionService(BaseReadService):
             WHERE q.exchange IS NULL OR l.listing_id IS NOT NULL
             ORDER BY q.idx ASC
         """
-        return await self._fetch_all(
+        return await self._fetch_indexed_resolved(
             conn,
             query,
             {
@@ -775,7 +796,6 @@ class ResolutionService(BaseReadService):
                 "resolve_canonical": resolve_canonical_listing,
                 "preferred_exchanges": preferred_exchanges,
             },
-            _IndexedResolvedSecurity,
         )
 
     async def _resolve_share_class_figis_batch(
@@ -785,7 +805,7 @@ class ResolutionService(BaseReadService):
         *,
         resolve_canonical_listing: bool,
         preferred_exchanges: list[str] | None,
-    ) -> list[_IndexedResolvedSecurity]:
+    ) -> list[tuple[int, ResolvedSecurity]]:
         query = """
             WITH input_keys AS (
                 SELECT *
@@ -853,7 +873,7 @@ class ResolutionService(BaseReadService):
             WHERE q.exchange IS NULL OR l.listing_id IS NOT NULL
             ORDER BY q.idx ASC
         """
-        return await self._fetch_all(
+        return await self._fetch_indexed_resolved(
             conn,
             query,
             {
@@ -866,7 +886,6 @@ class ResolutionService(BaseReadService):
                 "resolve_canonical": resolve_canonical_listing,
                 "preferred_exchanges": preferred_exchanges,
             },
-            _IndexedResolvedSecurity,
         )
 
     @staticmethod

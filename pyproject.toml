@@ -9,7 +9,8 @@ description = "Point-in-time quantitative investment research & portfolio constr
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "fastapi>=0.115.0",
+    "fastapi>=0.120.0",
+    "starlette>=0.48.0",
     "uvicorn[standard]>=0.32.0",
     "pydantic-settings>=2.6.0",
     "psycopg[binary,pool]>=3.2.0",
@@ -34,6 +35,9 @@ include = ["sw*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = [
+    "integration: tests requiring a live PostgreSQL database",
+]
 
 [tool.ruff]
 line-length = 100

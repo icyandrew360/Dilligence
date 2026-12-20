@@ -7,6 +7,7 @@ from typing import Any
 from uuid import UUID
 
 from sw.security_master.domain.enums import LineageEventType
+from sw.security_master.domain.exceptions import InvalidQueryError
 from sw.security_master.domain.models.lineage import (
     InstrumentLineage,
     InstrumentLineageCreate,
@@ -146,7 +147,7 @@ class LineageRepository(BaseRepository):
         when any returned row has ``depth > max_depth``.
         """
         if max_depth < 1:
-            raise ValueError("max_depth must be >= 1")
+            raise InvalidQueryError("max_depth must be >= 1")
         event_type_values = [str(et) for et in event_types] if event_types is not None else None
         if event_type_values is not None and not event_type_values:
             return []
@@ -260,7 +261,7 @@ class LineageRepository(BaseRepository):
         when any returned row has ``depth > max_depth``.
         """
         if max_depth < 1:
-            raise ValueError("max_depth must be >= 1")
+            raise InvalidQueryError("max_depth must be >= 1")
         event_type_values = [str(et) for et in event_types] if event_types is not None else None
         if event_type_values is not None and not event_type_values:
             return []

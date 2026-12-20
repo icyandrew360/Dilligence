@@ -7,6 +7,8 @@ from typing import Annotated, ClassVar, Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
+from sw.security_master.domain.exceptions import InvalidQueryError
+
 T = TypeVar("T")
 
 NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -20,7 +22,7 @@ def normalize_code(value: str) -> str:
     """Trim and uppercase standardized lookup codes (ticker, exchange, ISIN, etc.)."""
     normalized = value.strip().upper()
     if not normalized:
-        raise ValueError("Code value must not be empty or whitespace")
+        raise InvalidQueryError("Code value must not be empty or whitespace")
     return normalized
 
 

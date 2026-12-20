@@ -9,6 +9,7 @@ from uuid import UUID
 from psycopg import AsyncConnection
 
 from sw.security_master.domain.enums import DelistingReason, UniverseGrain
+from sw.security_master.domain.exceptions import InvalidQueryError
 from sw.security_master.domain.models.base import DomainModel
 from sw.security_master.services._base import BaseReadService
 from sw.security_master.services.models import (
@@ -81,7 +82,9 @@ class UniverseService(BaseReadService):
         look-ahead bias beyond the requested window.
         """
         if start_date > end_date:
-            raise ValueError(f"start_date ({start_date}) cannot be after end_date ({end_date})")
+            raise InvalidQueryError(
+                f"start_date ({start_date}) cannot be after end_date ({end_date})"
+            )
 
         effective_filters = filters or UniverseFilter()
         if _has_empty_filter_collection(effective_filters):
@@ -220,7 +223,9 @@ class UniverseService(BaseReadService):
     ) -> UniverseDiff:
         """Compute universe additions and exits (with delisting metadata) from ``from_date`` to ``to_date``."""
         if from_date > to_date:
-            raise ValueError(f"from_date ({from_date}) cannot be after to_date ({to_date})")
+            raise InvalidQueryError(
+                f"from_date ({from_date}) cannot be after to_date ({to_date})"
+            )
 
         effective_filters = filters or UniverseFilter()
         if _has_empty_filter_collection(effective_filters):

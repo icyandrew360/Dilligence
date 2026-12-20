@@ -6,12 +6,14 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
+from sw.security_master.domain.enums import IssuerStatus
 from sw.security_master.domain.exceptions import (
     EntityNotFoundError,
+    InvalidQueryError,
     TemporalValidationError,
     translate_pg_errors,
 )
-from sw.security_master.domain.models.base import TemporalTransitionResult
+from sw.security_master.domain.models.base import TemporalTransitionResult, normalize_code
 from sw.security_master.domain.models.issuer import (
     Issuer,
     IssuerCreate,
@@ -70,6 +72,71 @@ class IssuerRepository(BaseRepository):
     async def get_issuer(self, issuer_id: UUID) -> Issuer | None:
         query = f"SELECT {_ISSUER_COLUMNS} FROM reference.issuer WHERE issuer_id = %(issuer_id)s"
         return await self._fetch_one(query, {"issuer_id": issuer_id}, Issuer)
+
+    async def list_issuers(
+        self,
+        *,
+        status: IssuerStatus | None = None,
+        country: str | None = None,
+        search: str | None = None,
+        as_of: date | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Issuer]:
+        """List issuers with optional status, country, legal-name/CIK search, and pagination."""
+        if limit < 1:
+            raise InvalidQueryError("limit must be >= 1")
+        if offset < 0:
+            raise InvalidQueryError("offset must be >= 0")
+
+        params: dict[str, Any] = {"limit": limit, "offset": offset}
+        clauses: list[str] = []
+        if status is not None:
+            params["status"] = status
+            clauses.append("i.status = %(status)s")
+
+        history_clauses: list[str] = ["ih.issuer_id = i.issuer_id"]
+        has_history_filter = False
+        if country is not None:
+            params["country"] = normalize_code(country)
+            history_clauses.append("ih.country = %(country)s")
+            has_history_filter = True
+        if search is not None:
+            normalized_search = search.strip()
+            if not normalized_search:
+                raise InvalidQueryError("search must not be empty or whitespace")
+            escaped = (
+                normalized_search.replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            params["search_pattern"] = f"%{escaped}%"
+            history_clauses.append(
+                "(ih.legal_name ILIKE %(search_pattern)s ESCAPE '\\' "
+                "OR ih.cik ILIKE %(search_pattern)s ESCAPE '\\')"
+            )
+            has_history_filter = True
+        if has_history_filter:
+            if as_of is not None:
+                params["as_of"] = as_of
+                history_clauses.append(
+                    "ih.valid_from <= %(as_of)s AND (ih.valid_to IS NULL OR %(as_of)s < ih.valid_to)"
+                )
+            else:
+                history_clauses.append("ih.valid_to IS NULL")
+            clauses.append(
+                f"EXISTS (SELECT 1 FROM reference.issuer_history ih WHERE {' AND '.join(history_clauses)})"
+            )
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        query = f"""
+            SELECT i.issuer_id, i.status, i.created_at, i.updated_at
+            FROM reference.issuer i
+            {where_sql}
+            ORDER BY i.created_at ASC, i.issuer_id ASC
+            LIMIT %(limit)s OFFSET %(offset)s
+        """
+        return await self._fetch_all(query, params, Issuer)
 
     async def update_issuer(self, issuer_id: UUID, data: IssuerUpdate) -> Issuer:
         return await self._patch_by_pk(
@@ -283,7 +350,7 @@ class IssuerRepository(BaseRepository):
     ) -> list[IssuerHistory]:
         normalized_cik = cik.strip()
         if not normalized_cik:
-            raise ValueError("cik must not be empty or whitespace")
+            raise InvalidQueryError("cik must not be empty or whitespace")
         params: dict[str, Any] = {"cik": normalized_cik}
         if as_of is not None:
             params["as_of"] = as_of

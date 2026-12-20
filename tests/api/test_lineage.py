@@ -5,21 +5,27 @@ from __future__ import annotations
 from uuid import uuid4
 
 import httpx
+import pytest
+
+from sw.api.errors import PROBLEM_MEDIA_TYPE
+
+pytestmark = pytest.mark.integration
 
 
 async def _create_instrument(client: httpx.AsyncClient, name: str) -> str:
-    bundle = (
-        await client.post(
-            "/api/v1/issuers/with-history",
-            json={"history": {"legal_name": name, "valid_from": "2010-01-01"}},
-        )
-    ).json()
-    return (
-        await client.post(
-            f"/api/v1/issuers/{bundle['issuer']['issuer_id']}/instruments",
-            json={"security_type": "common_stock", "is_primary": True},
-        )
-    ).json()["instrument_id"]
+    bundle_resp = await client.post(
+        "/api/v1/issuers/with-history",
+        json={"history": {"legal_name": name, "valid_from": "2010-01-01"}},
+    )
+    assert bundle_resp.status_code == 201
+    issuer_id = bundle_resp.json()["issuer"]["issuer_id"]
+
+    inst_resp = await client.post(
+        f"/api/v1/issuers/{issuer_id}/instruments",
+        json={"security_type": "common_stock", "is_primary": True},
+    )
+    assert inst_resp.status_code == 201
+    return inst_resp.json()["instrument_id"]
 
 
 async def test_lineage_crud_graph_paths_and_effective_outcomes(
@@ -29,7 +35,7 @@ async def test_lineage_crud_graph_paths_and_effective_outcomes(
     spinoff_id = await _create_instrument(client, "Spinoff Co")
     acquirer_id = await _create_instrument(client, "Acquirer Corp")
 
-    # Self-edge rejected by Pydantic -> 422
+    # Self-edge rejected by Pydantic -> 422 ProblemDetail
     self_edge = await client.post(
         "/api/v1/lineage",
         json={
@@ -40,6 +46,20 @@ async def test_lineage_crud_graph_paths_and_effective_outcomes(
         },
     )
     assert self_edge.status_code == 422
+    assert self_edge.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+
+    # Body-referenced missing FK stays 409 foreign_key_violation
+    missing_fk = await client.post(
+        "/api/v1/lineage",
+        json={
+            "predecessor_instrument_id": str(uuid4()),
+            "successor_instrument_id": acquirer_id,
+            "event_type": "merger",
+            "effective_date": "2020-01-01",
+        },
+    )
+    assert missing_fk.status_code == 409
+    assert missing_fk.json()["code"] == "foreign_key_violation"
 
     # Create spinoff edge (non-terminating)
     spin_resp = await client.post(
@@ -105,13 +125,15 @@ async def test_lineage_crud_graph_paths_and_effective_outcomes(
     assert len(graph_body["edges"]) == 2
     assert set(graph_body["nodes"].keys()) == {parent_id, spinoff_id, acquirer_id}
 
-    # Paths endpoint rejects direction=both -> 422
+    # Paths endpoint rejects direction=both at FastAPI boundary -> 422 ProblemDetail with errors
     bad_dir = await client.get(
         f"/api/v1/instruments/{parent_id}/lineage/paths",
         params={"direction": "both"},
     )
     assert bad_dir.status_code == 422
+    assert bad_dir.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
     assert bad_dir.json()["code"] == "validation_error"
+    assert bad_dir.json()["errors"]
 
     paths = await client.get(
         f"/api/v1/instruments/{parent_id}/lineage/paths",
@@ -136,3 +158,4 @@ async def test_lineage_crud_graph_paths_and_effective_outcomes(
         params={"from_date": "2024-01-01", "as_of": "2023-01-01"},
     )
     assert bad_dates.status_code == 422
+    assert bad_dates.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)

@@ -21,15 +21,22 @@ class DatabaseManager:
         self.postgres = PostgresClient(self._settings)
         self.clickhouse = ClickHouseClient(self._settings)
 
-    async def connect(self) -> None:
+    async def connect(self, *, fail_fast: bool | None = None) -> None:
+        should_fail_fast = (
+            self._settings.should_fail_fast_on_connect if fail_fast is None else fail_fast
+        )
         try:
-            await self.postgres.connect()
+            await self.postgres.connect(wait=should_fail_fast)
         except Exception as exc:
+            if should_fail_fast:
+                raise
             logger.warning("Initial PostgreSQL connection setup failed: %s", exc)
 
         try:
             await self.clickhouse.connect()
         except Exception as exc:
+            if should_fail_fast:
+                raise
             logger.warning("Initial ClickHouse connection setup failed: %s", exc)
 
     async def close(self) -> None:
@@ -54,16 +61,26 @@ class DatabaseManager:
         }
 
 
-db = DatabaseManager()
+_default_db: DatabaseManager | None = None
 
 
 def get_db() -> DatabaseManager:
-    return db
+    """Return the lazily instantiated default DatabaseManager."""
+    global _default_db
+    if _default_db is None:
+        _default_db = DatabaseManager()
+    return _default_db
 
 
 def get_postgres() -> PostgresClient:
-    return db.postgres
+    return get_db().postgres
 
 
 def get_clickhouse() -> ClickHouseClient:
-    return db.clickhouse
+    return get_db().clickhouse
+
+
+def __getattr__(name: str) -> Any:
+    if name == "db":
+        return get_db()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

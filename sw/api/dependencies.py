@@ -11,6 +11,8 @@ from fastapi import Depends, Query
 
 from sw.security_master.database.db import PostgresClient, get_postgres
 from sw.security_master.domain.enums import SecurityType, UniverseGrain
+from sw.security_master.domain.exceptions import InvalidQueryError
+from sw.security_master.domain.models.base import UpperCodeStr
 from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services import (
     LineageService,
@@ -27,8 +29,20 @@ PostgresDep = Annotated[PostgresClient, Depends(get_postgres)]
 async def get_uow(
     postgres: PostgresDep,
 ) -> AsyncIterator[SecurityMasterUnitOfWork]:
-    """Yield a transactional SecurityMasterUnitOfWork scoped to a single request."""
+    """Yield a read-write transactional SecurityMasterUnitOfWork scoped to a single request."""
     async with SecurityMasterUnitOfWork(postgres) as uow:
+        yield uow
+
+
+async def get_read_uow(
+    postgres: PostgresDep,
+) -> AsyncIterator[SecurityMasterUnitOfWork]:
+    """Yield a READ ONLY, REPEATABLE READ SecurityMasterUnitOfWork for GET routes."""
+    async with SecurityMasterUnitOfWork(
+        postgres,
+        read_only=True,
+        repeatable_read=True,
+    ) as uow:
         yield uow
 
 
@@ -78,9 +92,12 @@ def parse_filing_as_of(
         return None
     raw = as_of.strip()
     if not raw:
-        raise ValueError("as_of must not be empty")
+        raise InvalidQueryError("as_of must not be empty")
     if _DATE_ONLY_RE.match(raw):
-        parsed_date = date.fromisoformat(raw)
+        try:
+            parsed_date = date.fromisoformat(raw)
+        except ValueError as exc:
+            raise InvalidQueryError(f"Invalid as_of date '{raw}': {exc}") from exc
         return datetime(
             parsed_date.year,
             parsed_date.month,
@@ -91,9 +108,15 @@ def parse_filing_as_of(
             999999,
             tzinfo=UTC,
         )
-    parsed_dt = datetime.fromisoformat(raw)
+    try:
+        parsed_dt = datetime.fromisoformat(raw)
+    except ValueError as exc:
+        raise InvalidQueryError(
+            f"Invalid as_of timestamp '{raw}'; expected timezone-aware ISO-8601 timestamp "
+            "or YYYY-MM-DD date"
+        ) from exc
     if parsed_dt.tzinfo is None or parsed_dt.utcoffset() is None:
-        raise ValueError(
+        raise InvalidQueryError(
             "as_of timestamp must be timezone-aware (e.g., 2025-03-15T16:00:00Z) "
             "or a bare YYYY-MM-DD date"
         )
@@ -101,13 +124,13 @@ def parse_filing_as_of(
 
 
 def get_universe_filter(
-    exchanges: Annotated[list[str] | None, Query()] = None,
+    exchanges: Annotated[list[UpperCodeStr] | None, Query()] = None,
     security_types: Annotated[list[SecurityType] | None, Query()] = None,
-    currencies: Annotated[list[str] | None, Query()] = None,
-    countries: Annotated[list[str] | None, Query()] = None,
+    currencies: Annotated[list[UpperCodeStr] | None, Query()] = None,
+    countries: Annotated[list[UpperCodeStr] | None, Query()] = None,
     grain: Annotated[UniverseGrain, Query()] = UniverseGrain.LISTING,
     require_active_ticker: Annotated[bool, Query()] = False,
-    preferred_exchanges: Annotated[list[str] | None, Query()] = None,
+    preferred_exchanges: Annotated[list[UpperCodeStr] | None, Query()] = None,
 ) -> UniverseFilter:
     """Build a UniverseFilter from query parameters, preserving None for omitted collections."""
     return UniverseFilter(
@@ -124,6 +147,7 @@ def get_universe_filter(
 
 
 UoWDep = Annotated[SecurityMasterUnitOfWork, Depends(get_uow)]
+ReadUoWDep = Annotated[SecurityMasterUnitOfWork, Depends(get_read_uow)]
 ResolutionSvcDep = Annotated[ResolutionService, Depends(get_resolution_service)]
 LineageSvcDep = Annotated[LineageService, Depends(get_lineage_service)]
 UniverseSvcDep = Annotated[UniverseService, Depends(get_universe_service)]

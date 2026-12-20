@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 from datetime import date
+from uuid import UUID
 
-from pydantic import ConfigDict, model_validator
+from pydantic import ConfigDict
 
-from sw.api.schemas.common import ApiRequestModel
-from sw.security_master.domain.enums import (
-    InstrumentStatus,
-    SecurityIdentifierType,
-    SecurityType,
+from sw.api.schemas.common import (
+    ApiRequestModel,
+    CaseInsensitiveSecurityIdentifierType,
+    TemporalRequestModel,
 )
+from sw.security_master.domain.enums import InstrumentStatus, SecurityType
 from sw.security_master.domain.models.base import NonEmptyStr, UpperCodeStr
-from sw.security_master.domain.models.identifier import SecurityIdentifierTransition
-from sw.security_master.domain.models.instrument import InstrumentUpdate
+from sw.security_master.domain.models.identifier import (
+    SecurityIdentifierCreate,
+    SecurityIdentifierTransition,
+)
+from sw.security_master.domain.models.instrument import InstrumentCreate, InstrumentUpdate
 
 
 class InstrumentCreateRequest(ApiRequestModel):
@@ -27,6 +31,11 @@ class InstrumentCreateRequest(ApiRequestModel):
     status: InstrumentStatus = InstrumentStatus.ACTIVE
     replace_primary: bool = False
 
+    def to_domain(self, issuer_id: UUID) -> InstrumentCreate:
+        return InstrumentCreate.model_validate(
+            {**self.model_dump(exclude={"replace_primary"}), "issuer_id": issuer_id}
+        )
+
 
 class InstrumentUpdateRequest(InstrumentUpdate):
     """Strict PATCH schema for reference.instrument."""
@@ -34,34 +43,34 @@ class InstrumentUpdateRequest(InstrumentUpdate):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class SecurityIdentifierCreateRequest(ApiRequestModel):
+class SecurityIdentifierCreateRequest(TemporalRequestModel):
     """Create a temporal security_identifier interval (instrument_id comes from the path)."""
 
-    identifier_type: SecurityIdentifierType
+    identifier_type: CaseInsensitiveSecurityIdentifierType
     identifier_value: UpperCodeStr
-    valid_from: date
-    valid_to: date | None = None
 
-    @model_validator(mode="after")
-    def _validate_range(self) -> SecurityIdentifierCreateRequest:
-        if self.valid_to is not None and self.valid_from >= self.valid_to:
-            raise ValueError(
-                f"valid_from ({self.valid_from}) must be strictly before "
-                f"valid_to ({self.valid_to})"
-            )
-        return self
+    def to_domain(self, instrument_id: UUID) -> SecurityIdentifierCreate:
+        return SecurityIdentifierCreate.model_validate(
+            {**self.model_dump(), "instrument_id": instrument_id}
+        )
 
 
 class SecurityIdentifierTransitionRequest(SecurityIdentifierTransition):
     """Strict transition schema for instrument-level security identifiers."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+    identifier_type: CaseInsensitiveSecurityIdentifierType
     require_active: bool = False
+
+    def to_domain(self) -> SecurityIdentifierTransition:
+        return SecurityIdentifierTransition.model_validate(
+            self.model_dump(exclude={"require_active"})
+        )
 
 
 class CloseActiveSecurityIdentifierRequest(ApiRequestModel):
     """Close an active security_identifier matching (instrument_id, identifier_type)."""
 
-    identifier_type: SecurityIdentifierType
+    identifier_type: CaseInsensitiveSecurityIdentifierType
     valid_to: date
     identifier_value: UpperCodeStr | None = None

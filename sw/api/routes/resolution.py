@@ -4,17 +4,18 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Path, Query
 
 from sw.api.dependencies import AsOfDateDep, ResolutionSvcDep
+from sw.api.schemas.common import CaseInsensitiveResolutionIdentifierType
 from sw.api.schemas.resolution import (
     BatchIdentifierResolveRequest,
     BatchIdentifierResolveResponse,
     BatchTickerResolveRequest,
     BatchTickerResolveResponse,
 )
-from sw.security_master.domain.enums import ResolutionIdentifierType
 from sw.security_master.domain.exceptions import EntityNotFoundError
+from sw.security_master.domain.models.base import NonEmptyStr, UpperCodeStr
 from sw.security_master.services.models import ResolvedIssuer, ResolvedSecurity
 
 router = APIRouter(prefix="/resolve", tags=["resolution"])
@@ -22,11 +23,11 @@ router = APIRouter(prefix="/resolve", tags=["resolution"])
 
 @router.get("/ticker", response_model=ResolvedSecurity)
 async def resolve_ticker(
-    ticker: Annotated[str, Query(min_length=1, description="Exchange trading ticker symbol.")],
+    ticker: Annotated[UpperCodeStr, Query(description="Exchange trading ticker symbol.")],
     as_of: AsOfDateDep,
     svc: ResolutionSvcDep,
     exchange: Annotated[
-        str | None,
+        UpperCodeStr | None,
         Query(description="Optional exchange MIC to disambiguate cross-listed tickers."),
     ] = None,
 ) -> ResolvedSecurity:
@@ -38,11 +39,11 @@ async def resolve_ticker(
 
 @router.get("/ticker/matches", response_model=list[ResolvedSecurity])
 async def resolve_ticker_matches(
-    ticker: Annotated[str, Query(min_length=1, description="Exchange trading ticker symbol.")],
+    ticker: Annotated[UpperCodeStr, Query(description="Exchange trading ticker symbol.")],
     as_of: AsOfDateDep,
     svc: ResolutionSvcDep,
     exchange: Annotated[
-        str | None,
+        UpperCodeStr | None,
         Query(description="Optional exchange MIC filter."),
     ] = None,
 ) -> list[ResolvedSecurity]:
@@ -61,15 +62,20 @@ async def resolve_tickers_batch(
 @router.get("/identifier", response_model=ResolvedSecurity)
 async def resolve_identifier(
     identifier_type: Annotated[
-        ResolutionIdentifierType,
-        Query(description="Identifier scheme (ISIN, CUSIP, SEDOL, RIC, FIGI, etc.)."),
+        CaseInsensitiveResolutionIdentifierType,
+        Query(
+            description=(
+                "Identifier scheme (ISIN, CUSIP, FIGI_COMPOSITE, SHARE_CLASS_FIGI, "
+                "SEDOL, RIC, BBG_TICKER, FIGI_EXCHANGE)."
+            ),
+        ),
     ],
-    identifier_value: Annotated[str, Query(min_length=1)],
+    identifier_value: Annotated[UpperCodeStr, Query(description="Identifier code value.")],
     as_of: AsOfDateDep,
     svc: ResolutionSvcDep,
-    exchange: Annotated[str | None, Query()] = None,
+    exchange: Annotated[UpperCodeStr | None, Query()] = None,
     resolve_canonical_listing: Annotated[bool, Query()] = False,
-    preferred_exchanges: Annotated[list[str] | None, Query()] = None,
+    preferred_exchanges: Annotated[list[UpperCodeStr] | None, Query()] = None,
 ) -> ResolvedSecurity:
     resolved = await svc.resolve_identifier(
         identifier_type,
@@ -101,7 +107,7 @@ async def resolve_identifiers_batch(
 
 @router.get("/issuer/cik/{cik}", response_model=ResolvedIssuer)
 async def resolve_issuer_by_cik(
-    cik: str,
+    cik: Annotated[NonEmptyStr, Path(description="SEC Central Index Key (CIK).")],
     as_of: AsOfDateDep,
     svc: ResolutionSvcDep,
     include_instruments: Annotated[bool, Query()] = False,

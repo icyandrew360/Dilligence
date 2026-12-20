@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import date
+from uuid import UUID
 
-from pydantic import ConfigDict, model_validator
+from pydantic import ConfigDict
 
-from sw.api.schemas.common import ApiRequestModel
+from sw.api.schemas.common import ApiRequestModel, TemporalRequestModel
 from sw.security_master.domain.enums import IssuerStatus
 from sw.security_master.domain.models.base import DomainModel, NonEmptyStr, UpperCodeStr
 from sw.security_master.domain.models.issuer import (
     Issuer,
+    IssuerCreate,
     IssuerHistory,
+    IssuerHistoryCreate,
     IssuerHistoryInput,
     IssuerHistoryTransition,
     IssuerUpdate,
@@ -23,33 +25,22 @@ class IssuerCreateRequest(ApiRequestModel):
 
     status: IssuerStatus = IssuerStatus.ACTIVE
 
+    def to_domain(self) -> IssuerCreate:
+        return IssuerCreate.model_validate(self.model_dump())
 
-class IssuerHistoryCreateRequest(ApiRequestModel):
+
+class IssuerHistoryCreateRequest(TemporalRequestModel):
     """Create an issuer_history interval (issuer_id comes from the route path)."""
 
     legal_name: NonEmptyStr
     cik: NonEmptyStr | None = None
     country: UpperCodeStr | None = None
-    valid_from: date
-    valid_to: date | None = None
-
-    @model_validator(mode="after")
-    def _validate_range(self) -> IssuerHistoryCreateRequest:
-        if self.valid_to is not None and self.valid_from >= self.valid_to:
-            raise ValueError(
-                f"valid_from ({self.valid_from}) must be strictly before "
-                f"valid_to ({self.valid_to})"
-            )
-        return self
 
     def to_history_input(self) -> IssuerHistoryInput:
-        return IssuerHistoryInput(
-            legal_name=self.legal_name,
-            cik=self.cik,
-            country=self.country,
-            valid_from=self.valid_from,
-            valid_to=self.valid_to,
-        )
+        return IssuerHistoryInput.model_validate(self.model_dump())
+
+    def to_domain(self, issuer_id: UUID) -> IssuerHistoryCreate:
+        return IssuerHistoryCreate.model_validate({**self.model_dump(), "issuer_id": issuer_id})
 
 
 class IssuerWithHistoryCreateRequest(ApiRequestModel):
@@ -70,6 +61,11 @@ class IssuerHistoryTransitionRequest(IssuerHistoryTransition):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     require_active: bool = False
+
+    def to_domain(self) -> IssuerHistoryTransition:
+        return IssuerHistoryTransition.model_validate(
+            self.model_dump(exclude={"require_active"})
+        )
 
 
 class IssuerWithHistoryResponse(DomainModel):

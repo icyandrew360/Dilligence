@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     api_host: str = "0.0.0.0"
     api_port: int = 8000
+    db_connect_fail_fast: bool | None = None
 
     # PostgreSQL
     postgres_host: str = "localhost"
@@ -30,6 +31,7 @@ class Settings(BaseSettings):
     postgres_password: str = ""
     postgres_pool_min_size: int = 1
     postgres_pool_max_size: int = 10
+    postgres_statement_timeout_ms: int = 30_000
 
     # ClickHouse
     clickhouse_host: str = "localhost"
@@ -37,6 +39,12 @@ class Settings(BaseSettings):
     clickhouse_db: str = "dilligence_ts"
     clickhouse_user: str = "dilligence_user"
     clickhouse_password: str = ""
+
+    @property
+    def should_fail_fast_on_connect(self) -> bool:
+        if self.db_connect_fail_fast is not None:
+            return self.db_connect_fail_fast
+        return self.app_env.strip().lower() == "production"
 
     @property
     def postgres_dsn(self) -> str:

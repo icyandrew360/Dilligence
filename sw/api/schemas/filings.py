@@ -28,6 +28,11 @@ class FilingUpsertRequest(ApiRequestModel):
     accepted_at: AwareDatetime
     source_url: NonEmptyStr | None = None
 
+    def to_domain(self, accession_number: str) -> FilingCreate:
+        return FilingCreate.model_validate(
+            {**self.model_dump(), "accession_number": accession_number}
+        )
+
 
 class FilingUpdateRequest(FilingUpdate):
     """Strict PATCH schema for reference.filing."""

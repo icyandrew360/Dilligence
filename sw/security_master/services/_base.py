@@ -26,12 +26,14 @@ class BaseReadService:
         *,
         conn: AsyncConnection[Any] | None = None,
         timeout: float = 5.0,
+        statement_timeout_ms: int | None = None,
     ) -> None:
         if (postgres is None) == (conn is None):
             raise ValueError("Provide exactly one of 'postgres' or 'conn'")
         self._postgres = postgres
         self._external_conn = conn
         self._timeout = timeout
+        self._statement_timeout_ms = statement_timeout_ms
 
     @classmethod
     def from_connection(cls, conn: AsyncConnection[Any]) -> Self:
@@ -55,6 +57,11 @@ class BaseReadService:
             return
 
         assert self._postgres is not None
+        timeout_ms = (
+            self._postgres.statement_timeout_ms
+            if self._statement_timeout_ms is None
+            else self._statement_timeout_ms
+        )
         async with (
             self._postgres.connection(timeout=self._timeout) as conn,
             conn.transaction(),
@@ -66,6 +73,12 @@ class BaseReadService:
                     )
                 else:
                     await cur.execute("SET TRANSACTION READ ONLY")
+                if timeout_ms > 0:
+                    await cur.execute(
+                        sql.SQL("SET LOCAL statement_timeout = {}").format(
+                            sql.Literal(timeout_ms)
+                        )
+                    )
             yield conn
 
     async def _fetch_one(

@@ -6,7 +6,8 @@ from contextlib import AsyncExitStack
 from types import TracebackType
 from typing import Any, Self
 
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, sql
+from psycopg.pq import TransactionStatus
 
 from sw.security_master.database.db.postgres import PostgresClient
 from sw.security_master.domain.repositories.filing import FilingRepository
@@ -15,6 +16,16 @@ from sw.security_master.domain.repositories.instrument import InstrumentReposito
 from sw.security_master.domain.repositories.issuer import IssuerRepository
 from sw.security_master.domain.repositories.lineage import LineageRepository
 from sw.security_master.domain.repositories.listing import ListingRepository
+
+
+def _transaction_mode_sql(*, read_only: bool, repeatable_read: bool) -> str | None:
+    if read_only and repeatable_read:
+        return "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
+    if read_only:
+        return "SET TRANSACTION READ ONLY"
+    if repeatable_read:
+        return "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+    return None
 
 
 class SecurityMasterUnitOfWork:
@@ -26,12 +37,18 @@ class SecurityMasterUnitOfWork:
         *,
         conn: AsyncConnection[Any] | None = None,
         timeout: float = 5.0,
+        read_only: bool = False,
+        repeatable_read: bool = False,
+        statement_timeout_ms: int | None = None,
     ) -> None:
         if (postgres is None) == (conn is None):
             raise ValueError("Provide exactly one of 'postgres' or 'conn'")
         self._postgres = postgres
         self._external_conn = conn
         self._timeout = timeout
+        self._read_only = read_only
+        self._repeatable_read = repeatable_read
+        self._statement_timeout_ms = statement_timeout_ms
         self._stack: AsyncExitStack | None = None
         self._conn: AsyncConnection[Any] | None = None
 
@@ -43,9 +60,21 @@ class SecurityMasterUnitOfWork:
         self._filings: FilingRepository | None = None
 
     @classmethod
-    def from_connection(cls, conn: AsyncConnection[Any]) -> SecurityMasterUnitOfWork:
+    def from_connection(
+        cls,
+        conn: AsyncConnection[Any],
+        *,
+        read_only: bool = False,
+        repeatable_read: bool = False,
+        statement_timeout_ms: int | None = None,
+    ) -> SecurityMasterUnitOfWork:
         """Create a Unit of Work bound to an existing AsyncConnection (uses SAVEPOINT if nested)."""
-        return cls(conn=conn)
+        return cls(
+            conn=conn,
+            read_only=read_only,
+            repeatable_read=repeatable_read,
+            statement_timeout_ms=statement_timeout_ms,
+        )
 
     async def __aenter__(self) -> Self:
         stack = AsyncExitStack()
@@ -54,11 +83,36 @@ class SecurityMasterUnitOfWork:
                 conn = await stack.enter_async_context(
                     self._postgres.connection(timeout=self._timeout)
                 )
+                is_top_level = True
+                timeout_ms = (
+                    self._postgres.statement_timeout_ms
+                    if self._statement_timeout_ms is None
+                    else self._statement_timeout_ms
+                )
             else:
                 assert self._external_conn is not None
                 conn = self._external_conn
+                is_top_level = conn.info.transaction_status == TransactionStatus.IDLE
+                timeout_ms = self._statement_timeout_ms
 
             await stack.enter_async_context(conn.transaction())
+
+            tx_mode_sql = _transaction_mode_sql(
+                read_only=self._read_only,
+                repeatable_read=self._repeatable_read,
+            )
+            if (is_top_level and tx_mode_sql is not None) or (
+                timeout_ms is not None and timeout_ms > 0
+            ):
+                async with conn.cursor() as cur:
+                    if is_top_level and tx_mode_sql is not None:
+                        await cur.execute(tx_mode_sql)
+                    if timeout_ms is not None and timeout_ms > 0:
+                        await cur.execute(
+                            sql.SQL("SET LOCAL statement_timeout = {}").format(
+                                sql.Literal(timeout_ms)
+                            )
+                        )
         except BaseException:
             await stack.aclose()
             raise

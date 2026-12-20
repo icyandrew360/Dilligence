@@ -41,12 +41,23 @@ class DomainConstraintError(SecurityMasterError):
     """Raised when a PostgreSQL CHECK constraint is violated."""
 
 
+class InvalidQueryError(SecurityMasterError, ValueError):
+    """Raised intentionally at query/parameter validation boundaries."""
+
+
 class AmbiguousResolutionError(SecurityMasterError):
     """Raised when a point-in-time lookup matches multiple distinct entities."""
 
-    def __init__(self, message: str, *, matches: Sequence[Any] = ()) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        matches: Sequence[Any] = (),
+        item_index: int | None = None,
+    ) -> None:
         super().__init__(message)
         self.matches: tuple[Any, ...] = tuple(matches)
+        self.item_index: int | None = item_index
 
 
 @asynccontextmanager

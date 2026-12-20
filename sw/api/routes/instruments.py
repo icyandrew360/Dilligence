@@ -8,8 +8,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, status
 
-from sw.api.dependencies import UoWDep
-from sw.api.schemas.common import CloseIntervalRequest
+from sw.api.dependencies import ReadUoWDep, UoWDep
+from sw.api.schemas.common import CaseInsensitiveSecurityIdentifierType, CloseIntervalRequest
 from sw.api.schemas.instruments import (
     CloseActiveSecurityIdentifierRequest,
     InstrumentCreateRequest,
@@ -17,15 +17,10 @@ from sw.api.schemas.instruments import (
     SecurityIdentifierCreateRequest,
     SecurityIdentifierTransitionRequest,
 )
-from sw.security_master.domain.enums import SecurityIdentifierType
 from sw.security_master.domain.exceptions import EntityNotFoundError
 from sw.security_master.domain.models.base import TemporalTransitionResult
-from sw.security_master.domain.models.identifier import (
-    SecurityIdentifier,
-    SecurityIdentifierCreate,
-    SecurityIdentifierTransition,
-)
-from sw.security_master.domain.models.instrument import Instrument, InstrumentCreate
+from sw.security_master.domain.models.identifier import SecurityIdentifier
+from sw.security_master.domain.models.instrument import Instrument
 
 router = APIRouter(tags=["instruments"])
 
@@ -40,28 +35,23 @@ async def create_instrument(
     payload: InstrumentCreateRequest,
     uow: UoWDep,
 ) -> Instrument:
+    if await uow.issuers.get_issuer(issuer_id) is None:
+        raise EntityNotFoundError(f"Issuer {issuer_id} not found")
     return await uow.instruments.create_instrument(
-        InstrumentCreate(
-            issuer_id=issuer_id,
-            security_type=payload.security_type,
-            share_class=payload.share_class,
-            share_class_figi=payload.share_class_figi,
-            is_primary=payload.is_primary,
-            status=payload.status,
-        ),
+        payload.to_domain(issuer_id),
         replace_primary=payload.replace_primary,
     )
 
 
 @router.get("/issuers/{issuer_id}/instruments", response_model=list[Instrument])
-async def list_instruments_by_issuer(issuer_id: UUID, uow: UoWDep) -> list[Instrument]:
+async def list_instruments_by_issuer(issuer_id: UUID, uow: ReadUoWDep) -> list[Instrument]:
     if await uow.issuers.get_issuer(issuer_id) is None:
         raise EntityNotFoundError(f"Issuer {issuer_id} not found")
     return await uow.instruments.list_by_issuer(issuer_id)
 
 
 @router.get("/instruments/{instrument_id}", response_model=Instrument)
-async def get_instrument(instrument_id: UUID, uow: UoWDep) -> Instrument:
+async def get_instrument(instrument_id: UUID, uow: ReadUoWDep) -> Instrument:
     instrument = await uow.instruments.get_instrument(instrument_id)
     if instrument is None:
         raise EntityNotFoundError(f"Instrument {instrument_id} not found")
@@ -95,8 +85,8 @@ async def set_primary_instrument(
 )
 async def list_security_identifiers(
     instrument_id: UUID,
-    uow: UoWDep,
-    identifier_type: Annotated[SecurityIdentifierType | None, Query()] = None,
+    uow: ReadUoWDep,
+    identifier_type: Annotated[CaseInsensitiveSecurityIdentifierType | None, Query()] = None,
     as_of: Annotated[
         date | None,
         Query(description="Filter to identifiers active on YYYY-MM-DD."),
@@ -121,15 +111,9 @@ async def add_security_identifier(
     payload: SecurityIdentifierCreateRequest,
     uow: UoWDep,
 ) -> SecurityIdentifier:
-    return await uow.identifiers.add_security_identifier(
-        SecurityIdentifierCreate(
-            instrument_id=instrument_id,
-            identifier_type=payload.identifier_type,
-            identifier_value=payload.identifier_value,
-            valid_from=payload.valid_from,
-            valid_to=payload.valid_to,
-        )
-    )
+    if await uow.instruments.get_instrument(instrument_id) is None:
+        raise EntityNotFoundError(f"Instrument {instrument_id} not found")
+    return await uow.identifiers.add_security_identifier(payload.to_domain(instrument_id))
 
 
 @router.post(
@@ -141,17 +125,9 @@ async def transition_security_identifier(
     payload: SecurityIdentifierTransitionRequest,
     uow: UoWDep,
 ) -> TemporalTransitionResult[SecurityIdentifier]:
-    transition = SecurityIdentifierTransition(
-        identifier_type=payload.identifier_type,
-        identifier_value=payload.identifier_value,
-        effective_date=payload.effective_date,
-        valid_to=payload.valid_to,
-        previous_identifier_id=payload.previous_identifier_id,
-        previous_value=payload.previous_value,
-    )
     return await uow.identifiers.transition_security_identifier(
         instrument_id,
-        transition,
+        payload.to_domain(),
         require_active=payload.require_active,
     )
 

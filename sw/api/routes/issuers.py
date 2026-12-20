@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, status
 
-from sw.api.dependencies import UoWDep
+from sw.api.dependencies import ReadUoWDep, UoWDep
 from sw.api.schemas.common import CloseIntervalRequest
 from sw.api.schemas.issuers import (
     IssuerCreateRequest,
@@ -18,17 +18,48 @@ from sw.api.schemas.issuers import (
     IssuerWithHistoryCreateRequest,
     IssuerWithHistoryResponse,
 )
+from sw.security_master.domain.enums import IssuerStatus
 from sw.security_master.domain.exceptions import EntityNotFoundError
-from sw.security_master.domain.models.base import TemporalTransitionResult
-from sw.security_master.domain.models.issuer import (
-    Issuer,
-    IssuerCreate,
-    IssuerHistory,
-    IssuerHistoryCreate,
-    IssuerHistoryTransition,
+from sw.security_master.domain.models.base import (
+    NonEmptyStr,
+    TemporalTransitionResult,
+    UpperCodeStr,
 )
+from sw.security_master.domain.models.issuer import Issuer, IssuerCreate, IssuerHistory
 
 router = APIRouter(prefix="/issuers", tags=["issuers"])
+
+
+@router.get("", response_model=list[Issuer])
+async def list_issuers(
+    uow: ReadUoWDep,
+    status_filter: Annotated[
+        IssuerStatus | None,
+        Query(alias="status", description="Filter issuers by current status."),
+    ] = None,
+    country: Annotated[
+        UpperCodeStr | None,
+        Query(description="Filter by issuer_history ISO country code (active or as_of)."),
+    ] = None,
+    q: Annotated[
+        NonEmptyStr | None,
+        Query(description="Case-insensitive substring search against legal_name or CIK."),
+    ] = None,
+    as_of: Annotated[
+        date | None,
+        Query(description="Optional point-in-time date (YYYY-MM-DD) for history filters."),
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[Issuer]:
+    return await uow.issuers.list_issuers(
+        status=status_filter,
+        country=country,
+        search=q,
+        as_of=as_of,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post("", response_model=Issuer, status_code=status.HTTP_201_CREATED)
@@ -37,7 +68,7 @@ async def create_issuer(
     payload: IssuerCreateRequest | None = None,
 ) -> Issuer:
     req = payload or IssuerCreateRequest()
-    return await uow.issuers.create_issuer(IssuerCreate(status=req.status))
+    return await uow.issuers.create_issuer(req.to_domain())
 
 
 @router.post(
@@ -57,7 +88,7 @@ async def create_issuer_with_history(
 
 
 @router.get("/{issuer_id}", response_model=Issuer)
-async def get_issuer(issuer_id: UUID, uow: UoWDep) -> Issuer:
+async def get_issuer(issuer_id: UUID, uow: ReadUoWDep) -> Issuer:
     issuer = await uow.issuers.get_issuer(issuer_id)
     if issuer is None:
         raise EntityNotFoundError(f"Issuer {issuer_id} not found")
@@ -76,7 +107,7 @@ async def update_issuer(
 @router.get("/{issuer_id}/history", response_model=list[IssuerHistory])
 async def list_issuer_history(
     issuer_id: UUID,
-    uow: UoWDep,
+    uow: ReadUoWDep,
     as_of: Annotated[date | None, Query(description="Filter to history active on YYYY-MM-DD.")] = None,
 ) -> list[IssuerHistory]:
     if await uow.issuers.get_issuer(issuer_id) is None:
@@ -85,7 +116,7 @@ async def list_issuer_history(
 
 
 @router.get("/{issuer_id}/history/active", response_model=IssuerHistory)
-async def get_active_issuer_history(issuer_id: UUID, uow: UoWDep) -> IssuerHistory:
+async def get_active_issuer_history(issuer_id: UUID, uow: ReadUoWDep) -> IssuerHistory:
     if await uow.issuers.get_issuer(issuer_id) is None:
         raise EntityNotFoundError(f"Issuer {issuer_id} not found")
     active = await uow.issuers.get_active_issuer_history(issuer_id)
@@ -104,16 +135,9 @@ async def add_issuer_history(
     payload: IssuerHistoryCreateRequest,
     uow: UoWDep,
 ) -> IssuerHistory:
-    return await uow.issuers.add_issuer_history(
-        IssuerHistoryCreate(
-            issuer_id=issuer_id,
-            legal_name=payload.legal_name,
-            cik=payload.cik,
-            country=payload.country,
-            valid_from=payload.valid_from,
-            valid_to=payload.valid_to,
-        )
-    )
+    if await uow.issuers.get_issuer(issuer_id) is None:
+        raise EntityNotFoundError(f"Issuer {issuer_id} not found")
+    return await uow.issuers.add_issuer_history(payload.to_domain(issuer_id))
 
 
 @router.post(
@@ -125,16 +149,9 @@ async def transition_issuer_history(
     payload: IssuerHistoryTransitionRequest,
     uow: UoWDep,
 ) -> TemporalTransitionResult[IssuerHistory]:
-    transition = IssuerHistoryTransition(
-        legal_name=payload.legal_name,
-        cik=payload.cik,
-        country=payload.country,
-        effective_date=payload.effective_date,
-        valid_to=payload.valid_to,
-    )
     return await uow.issuers.transition_issuer_history(
         issuer_id,
-        transition,
+        payload.to_domain(),
         require_active=payload.require_active,
     )
 
