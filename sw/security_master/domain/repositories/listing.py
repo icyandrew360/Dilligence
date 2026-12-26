@@ -139,6 +139,17 @@ class ListingRepository(BaseRepository):
         """
         return await self._fetch_all(query, {"instrument_id": instrument_id}, Listing)
 
+    async def list_active_by_instrument(self, instrument_id: UUID) -> list[Listing]:
+        query = f"""
+            SELECT {_LISTING_COLUMNS}
+            FROM reference.listing
+            WHERE instrument_id = %(instrument_id)s
+              AND status = 'active'
+              AND delisted_date IS NULL
+            ORDER BY is_primary DESC, listed_date ASC NULLS LAST, exchange ASC, listing_id ASC
+        """
+        return await self._fetch_all(query, {"instrument_id": instrument_id}, Listing)
+
     async def update_listing(self, listing_id: UUID, data: ListingUpdate) -> Listing:
         return await self._patch_by_pk(
             table="listing",
@@ -459,6 +470,123 @@ class ListingRepository(BaseRepository):
                 closed = await cur.fetchone()
                 assert closed is not None
                 return closed
+
+    async def close_listing_ticker_by_id(
+        self,
+        listing_ticker_id: UUID,
+        valid_to: date,
+    ) -> ListingTicker:
+        """Close or truncate a specific listing_ticker row by primary key to valid_to."""
+        async with (
+            self._conn.transaction(),
+            translate_pg_errors(),
+            self._conn.cursor(row_factory=pydantic_row(ListingTicker)) as cur,
+        ):
+                await cur.execute(
+                    f"""
+                        SELECT {_LISTING_TICKER_COLUMNS}
+                        FROM reference.listing_ticker
+                        WHERE listing_ticker_id = %s
+                        FOR UPDATE
+                        """,
+                    (listing_ticker_id,),
+                )
+                row = await cur.fetchone()
+                if row is None:
+                    raise EntityNotFoundError(f"ListingTicker {listing_ticker_id} not found")
+                if valid_to <= row.valid_from:
+                    raise TemporalValidationError(
+                        f"valid_to ({valid_to}) must be strictly after "
+                        f"ticker valid_from ({row.valid_from})",
+                        error_code="OUT_OF_ORDER_EFFECTIVE_DATE",
+                    )
+                if row.valid_to is not None and valid_to > row.valid_to:
+                    raise TemporalValidationError(
+                        f"valid_to ({valid_to}) cannot exceed existing valid_to ({row.valid_to})"
+                    )
+                await cur.execute(
+                    f"""
+                        UPDATE reference.listing_ticker
+                        SET valid_to = %s
+                        WHERE listing_ticker_id = %s
+                        RETURNING {_LISTING_TICKER_COLUMNS}
+                        """,
+                    (valid_to, listing_ticker_id),
+                )
+                closed = await cur.fetchone()
+                assert closed is not None
+                return closed
+
+    async def splice_listing_ticker(
+        self,
+        listing_id: UUID,
+        data: ListingTickerTransition,
+    ) -> TemporalTransitionResult[ListingTicker]:
+        """Atomically split the listing_ticker interval containing effective_date."""
+        async with self._conn.transaction(), translate_pg_errors():
+            async with self._conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT exchange FROM reference.listing WHERE listing_id = %s FOR UPDATE",
+                    (listing_id,),
+                )
+                listing_row = await cur.fetchone()
+                if listing_row is None:
+                    raise EntityNotFoundError(f"Listing {listing_id} not found")
+                exchange = listing_row[0]
+
+            async with self._conn.cursor(row_factory=pydantic_row(ListingTicker)) as cur:
+                await cur.execute(
+                    f"""
+                        SELECT {_LISTING_TICKER_COLUMNS}
+                        FROM reference.listing_ticker
+                        WHERE listing_id = %s
+                          AND daterange(valid_from, valid_to, '[)') @> %s::date
+                        FOR UPDATE
+                        """,
+                    (listing_id, data.effective_date),
+                )
+                containing = await cur.fetchone()
+                if containing is None:
+                    raise TemporalValidationError(
+                        f"No listing_ticker interval contains effective_date "
+                        f"({data.effective_date}) for listing {listing_id}"
+                    )
+
+                if containing.ticker == data.ticker:
+                    return TemporalTransitionResult(closed=None, opened=containing, changed=False)
+
+                return await self._splice_interval_row(
+                    cur,
+                    table="listing_ticker",
+                    pk_column="listing_ticker_id",
+                    pk_value=containing.listing_ticker_id,
+                    columns_sql=_LISTING_TICKER_COLUMNS,
+                    insert_columns=(
+                        "listing_id",
+                        "exchange",
+                        "ticker",
+                        "valid_from",
+                        "valid_to",
+                    ),
+                    effective_date=data.effective_date,
+                    requested_valid_to=data.valid_to,
+                    original_valid_from=containing.valid_from,
+                    original_valid_to=containing.valid_to,
+                    new_row_values=lambda vf, vt: (
+                        listing_id,
+                        exchange,
+                        data.ticker,
+                        vf,
+                        vt,
+                    ),
+                    tail_row_values=lambda vf, vt: (
+                        listing_id,
+                        exchange,
+                        containing.ticker,
+                        vf,
+                        vt,
+                    ),
+                )
 
     async def get_active_ticker(self, listing_id: UUID) -> ListingTicker | None:
         query = f"""

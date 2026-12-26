@@ -131,6 +131,29 @@ class RawArtifactRepository:
             await cur.execute(query, params)
             return await cur.fetchall()
 
+    async def list_raw_artifacts_by_type(
+        self,
+        *,
+        artifact_type: str,
+        source: str | None = None,
+    ) -> list[RawArtifactRecord]:
+        """List all archived raw artifacts of a given type in chronological fetch order."""
+        clauses = ["artifact_type = %(artifact_type)s"]
+        params: dict[str, Any] = {"artifact_type": artifact_type}
+        if source is not None:
+            clauses.append("source = %(source)s")
+            params["source"] = source
+        where_sql = " AND ".join(clauses)
+        query = f"""
+            SELECT {_ARTIFACT_COLUMNS}
+            FROM ingestion.raw_artifact
+            WHERE {where_sql}
+            ORDER BY fetched_at ASC, artifact_id ASC
+        """
+        async with self._conn.cursor(row_factory=pydantic_row(RawArtifactRecord)) as cur:
+            await cur.execute(query, params)
+            return await cur.fetchall()
+
     async def get_openfigi_cache_entries(
         self,
         keys: Sequence[tuple[str, str, str]],

@@ -11,11 +11,17 @@ from datetime import date
 from pathlib import Path
 
 from sw.ingestion.config import IngestionSettings
+from sw.ingestion.corporate_actions import (
+    CorporateActionLedgerRepository,
+    CorporateActionReplayOrchestrator,
+)
 from sw.ingestion.enums import IngestionMode
 from sw.ingestion.persistence.run_repo import IngestionRunRepository
 from sw.ingestion.pipeline.orchestrator import ReferenceIngestionOrchestrator
 from sw.security_master.database.config import Settings
 from sw.security_master.database.db.postgres import PostgresClient
+from sw.security_master.domain.enums import CorporateActionStatus
+from sw.security_master.domain.models.corporate_action import CorporateActionApplyOptions
 
 
 def _parse_ciks(value: str | None) -> list[str] | None:
@@ -89,6 +95,71 @@ def build_parser() -> argparse.ArgumentParser:
     p_status = sub.add_parser("status", help="Display recent ingestion runs and metrics")
     p_status.add_argument("--limit", type=int, default=10, help="Number of recent runs to show")
 
+    p_ca = sub.add_parser(
+        "ca",
+        help="Corporate actions & lifecycle maintenance workflows (apply/replay/status)",
+    )
+    ca_sub = p_ca.add_subparsers(dest="ca_command", required=True)
+
+    p_ca_apply = ca_sub.add_parser(
+        "apply",
+        help="Archive and chronologically apply a JSON/NDJSON/CSV corporate action bundle",
+    )
+    p_ca_apply.add_argument("--file", type=Path, required=True, help="Path to events file")
+    p_ca_apply.add_argument("--source", default=None, help="Default source name for events")
+    p_ca_apply.add_argument("--dry-run", action="store_true", help="Validate & simulate without writes")
+    p_ca_apply.add_argument(
+        "--atomic-batch",
+        action="store_true",
+        help="Apply entire batch in one all-or-nothing transaction",
+    )
+    p_ca_apply.add_argument(
+        "--allow-historical-splice",
+        action="store_true",
+        help="Allow out-of-order scalar interval splicing (ticker/identifier/issuer_rename)",
+    )
+    p_ca_apply.add_argument(
+        "--ensure-schema",
+        action="store_true",
+        help="Apply idempotent 003 + 004 DDL before executing",
+    )
+
+    p_ca_replay = ca_sub.add_parser(
+        "replay",
+        help="Offline deterministic replay from archived corporate action raw artifacts",
+    )
+    p_ca_replay.add_argument("--source", default=None, help="Filter archived bundles by source")
+    p_ca_replay.add_argument("--from-date", default=None, help="Min effective_date (YYYY-MM-DD)")
+    p_ca_replay.add_argument("--to-date", default=None, help="Max effective_date (YYYY-MM-DD)")
+    p_ca_replay.add_argument("--dry-run", action="store_true", help="Simulate without writes")
+    p_ca_replay.add_argument(
+        "--atomic-batch",
+        action="store_true",
+        help="Replay in one all-or-nothing transaction",
+    )
+    p_ca_replay.add_argument(
+        "--allow-historical-splice",
+        action="store_true",
+        help="Allow out-of-order scalar interval splicing",
+    )
+    p_ca_replay.add_argument(
+        "--ensure-schema",
+        action="store_true",
+        help="Apply idempotent 003 + 004 DDL before executing",
+    )
+
+    p_ca_status = ca_sub.add_parser(
+        "status",
+        help="Display recent corporate action runs and ledger events",
+    )
+    p_ca_status.add_argument("--limit", type=int, default=20, help="Max runs/events to show")
+    p_ca_status.add_argument(
+        "--status",
+        default=None,
+        choices=[str(s) for s in CorporateActionStatus],
+        help="Optional ledger status filter",
+    )
+
     return parser
 
 
@@ -105,6 +176,63 @@ async def _run_async(args: argparse.Namespace) -> int:
             payload = [r.model_dump(mode="json") for r in runs]
             print(json.dumps(payload, indent=2))
             return 0
+
+        if args.command == "ca":
+            ca_orch = CorporateActionReplayOrchestrator(postgres, ing_settings)
+            if args.ca_command == "status":
+                async with postgres.connection() as conn:
+                    runs = await IngestionRunRepository(conn).list_recent_runs(
+                        pipeline_name=CorporateActionReplayOrchestrator.PIPELINE_NAME,
+                        limit=args.limit,
+                    )
+                    events = await CorporateActionLedgerRepository(conn).list_events(
+                        status=(
+                            CorporateActionStatus(args.status) if args.status else None
+                        ),
+                        limit=args.limit,
+                    )
+                print(
+                    json.dumps(
+                        {
+                            "runs": [r.model_dump(mode="json") for r in runs],
+                            "events": [e.model_dump(mode="json") for e in events],
+                        },
+                        indent=2,
+                    )
+                )
+                return 0
+
+            if args.ensure_schema:
+                await ca_orch.ensure_schema()
+
+            ca_opts = CorporateActionApplyOptions(
+                dry_run=args.dry_run,
+                allow_historical_splice=args.allow_historical_splice,
+            )
+            if args.ca_command == "apply":
+                summary = await ca_orch.apply_file(
+                    args.file,
+                    source=args.source,
+                    mode=IngestionMode.INCREMENTAL,
+                    options=ca_opts,
+                    atomic_batch=args.atomic_batch,
+                )
+            else:
+                from_dt = date.fromisoformat(args.from_date) if args.from_date else None
+                to_dt = date.fromisoformat(args.to_date) if args.to_date else None
+                if from_dt is not None and to_dt is not None and from_dt > to_dt:
+                    raise SystemExit(
+                        f"--from-date ({from_dt}) cannot be after --to-date ({to_dt})"
+                    )
+                summary = await ca_orch.replay_from_raw_store(
+                    source=args.source,
+                    from_date=from_dt,
+                    to_date=to_dt,
+                    options=ca_opts,
+                    atomic_batch=args.atomic_batch,
+                )
+            print(json.dumps(summary.model_dump(mode="json"), indent=2))
+            return 0 if summary.status in ("succeeded", "partial_success") else 1
 
         orchestrator = ReferenceIngestionOrchestrator(postgres, ing_settings)
         try:

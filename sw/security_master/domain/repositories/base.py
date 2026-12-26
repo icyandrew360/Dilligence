@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from datetime import date
 from typing import Any, TypeVar
 
 from psycopg import AsyncConnection, sql
 from psycopg.rows import BaseRowFactory, RowMaker, dict_row
 from pydantic import BaseModel
 
-from sw.security_master.domain.exceptions import EntityNotFoundError, translate_pg_errors
-from sw.security_master.domain.models.base import DomainModel, UpdateModel
+from sw.security_master.domain.exceptions import (
+    EntityNotFoundError,
+    TemporalValidationError,
+    translate_pg_errors,
+)
+from sw.security_master.domain.models.base import (
+    DomainModel,
+    TemporalTransitionResult,
+    UpdateModel,
+)
 
 T = TypeVar("T", bound=DomainModel)
 _ModelT = TypeVar("_ModelT", bound=BaseModel)
@@ -119,3 +128,80 @@ class BaseRepository:
         if updated is None:
             raise EntityNotFoundError(f"{entity_label} {pk_value} not found")
         return updated
+
+    async def _splice_interval_row(
+        self,
+        cur: Any,
+        *,
+        table: str,
+        pk_column: str,
+        pk_value: Any,
+        columns_sql: str,
+        insert_columns: tuple[str, ...],
+        effective_date: date,
+        requested_valid_to: date | None,
+        original_valid_from: date,
+        original_valid_to: date | None,
+        new_row_values: Callable[[date, date | None], tuple[Any, ...]],
+        tail_row_values: Callable[[date, date | None], tuple[Any, ...]],
+    ) -> TemporalTransitionResult[Any]:
+        """Split a locked containing interval at effective_date without leaving gaps.
+
+        If ``requested_valid_to`` terminates before ``original_valid_to`` (or before open-ended
+        ``None``), a trailing segment ``[requested_valid_to, original_valid_to)`` preserving the
+        original row's attributes is inserted so historical continuity is never dropped.
+        """
+        if effective_date <= original_valid_from:
+            raise TemporalValidationError(
+                f"effective_date ({effective_date}) must be strictly after "
+                f"containing valid_from ({original_valid_from}) to splice"
+            )
+
+        target_valid_to = requested_valid_to if requested_valid_to is not None else original_valid_to
+        if (
+            original_valid_to is not None
+            and target_valid_to is not None
+            and target_valid_to > original_valid_to
+        ):
+            raise TemporalValidationError(
+                f"splice valid_to ({target_valid_to}) cannot exceed containing "
+                f"interval valid_to ({original_valid_to})"
+            )
+        if target_valid_to is not None and effective_date >= target_valid_to:
+            raise TemporalValidationError(
+                f"effective_date ({effective_date}) must be strictly before "
+                f"valid_to ({target_valid_to}) to splice"
+            )
+
+        update_sql = sql.SQL(
+            "UPDATE reference.{tbl} SET valid_to = %s WHERE {pk} = %s RETURNING {cols}"
+        ).format(
+            tbl=sql.Identifier(table),
+            pk=sql.Identifier(pk_column),
+            cols=sql.SQL(columns_sql),
+        )
+        await cur.execute(update_sql, (effective_date, pk_value))
+        closed = await cur.fetchone()
+
+        placeholders = sql.SQL(", ").join(sql.Placeholder() for _ in insert_columns)
+        col_idents = sql.SQL(", ").join(sql.Identifier(c) for c in insert_columns)
+        insert_sql = sql.SQL(
+            "INSERT INTO reference.{tbl} ({cols}) VALUES ({vals}) RETURNING {ret}"
+        ).format(
+            tbl=sql.Identifier(table),
+            cols=col_idents,
+            vals=placeholders,
+            ret=sql.SQL(columns_sql),
+        )
+        await cur.execute(insert_sql, new_row_values(effective_date, target_valid_to))
+        opened = await cur.fetchone()
+        assert opened is not None
+
+        has_tail = target_valid_to is not None and (
+            original_valid_to is None or target_valid_to < original_valid_to
+        )
+        if has_tail:
+            assert target_valid_to is not None
+            await cur.execute(insert_sql, tail_row_values(target_valid_to, original_valid_to))
+
+        return TemporalTransitionResult(closed=closed, opened=opened, changed=True)

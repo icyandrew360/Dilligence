@@ -312,6 +312,82 @@ class IssuerRepository(BaseRepository):
                 assert closed is not None
                 return closed
 
+    async def splice_issuer_history(
+        self,
+        issuer_id: UUID,
+        data: IssuerHistoryTransition,
+    ) -> TemporalTransitionResult[IssuerHistory]:
+        """Atomically split the issuer_history interval containing effective_date."""
+        async with self._conn.transaction(), translate_pg_errors():
+            async with self._conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT issuer_id FROM reference.issuer WHERE issuer_id = %s FOR UPDATE",
+                    (issuer_id,),
+                )
+                if await cur.fetchone() is None:
+                    raise EntityNotFoundError(f"Issuer {issuer_id} not found")
+
+            async with self._conn.cursor(row_factory=pydantic_row(IssuerHistory)) as cur:
+                await cur.execute(
+                    f"""
+                        SELECT {_ISSUER_HISTORY_COLUMNS}
+                        FROM reference.issuer_history
+                        WHERE issuer_id = %s
+                          AND daterange(valid_from, valid_to, '[)') @> %s::date
+                        FOR UPDATE
+                        """,
+                    (issuer_id, data.effective_date),
+                )
+                containing = await cur.fetchone()
+                if containing is None:
+                    raise TemporalValidationError(
+                        f"No issuer_history interval contains effective_date "
+                        f"({data.effective_date}) for issuer {issuer_id}"
+                    )
+
+                if (
+                    containing.legal_name == data.legal_name
+                    and containing.cik == data.cik
+                    and containing.country == data.country
+                ):
+                    return TemporalTransitionResult(closed=None, opened=containing, changed=False)
+
+                return await self._splice_interval_row(
+                    cur,
+                    table="issuer_history",
+                    pk_column="issuer_history_id",
+                    pk_value=containing.issuer_history_id,
+                    columns_sql=_ISSUER_HISTORY_COLUMNS,
+                    insert_columns=(
+                        "issuer_id",
+                        "legal_name",
+                        "cik",
+                        "country",
+                        "valid_from",
+                        "valid_to",
+                    ),
+                    effective_date=data.effective_date,
+                    requested_valid_to=data.valid_to,
+                    original_valid_from=containing.valid_from,
+                    original_valid_to=containing.valid_to,
+                    new_row_values=lambda vf, vt: (
+                        issuer_id,
+                        data.legal_name,
+                        data.cik,
+                        data.country,
+                        vf,
+                        vt,
+                    ),
+                    tail_row_values=lambda vf, vt: (
+                        issuer_id,
+                        containing.legal_name,
+                        containing.cik,
+                        containing.country,
+                        vf,
+                        vt,
+                    ),
+                )
+
     async def get_active_issuer_history(self, issuer_id: UUID) -> IssuerHistory | None:
         query = f"""
             SELECT {_ISSUER_HISTORY_COLUMNS}

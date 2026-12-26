@@ -9,9 +9,11 @@ from uuid import UUID
 from sw.ingestion.enums import QuarantineSeverity, QuarantineStage
 from sw.ingestion.metrics import IssuerReconcileOutcome
 from sw.ingestion.models import NormalizedInstrument, NormalizedIssuer, QuarantineEvent
-from sw.ingestion.normalization.mic import PRIMARY_MIC_RANK
 from sw.ingestion.persistence.crosswalk_repo import CrosswalkRepository
-from sw.security_master.domain.enums import SecurityIdentifierType, SecurityType
+from sw.security_master.domain.enums import (
+    InstrumentStatus,
+    SecurityIdentifierType,
+)
 from sw.security_master.domain.exceptions import DuplicateEntityError, TemporalOverlapError
 from sw.security_master.domain.models import (
     Instrument,
@@ -19,15 +21,8 @@ from sw.security_master.domain.models import (
     InstrumentUpdate,
     SecurityIdentifierCreate,
 )
+from sw.security_master.domain.rankings import PRIMARY_MIC_RANK, SECURITY_TYPE_PRIMARY_RANK
 from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
-
-_SECURITY_TYPE_PRIMARY_RANK: dict[SecurityType, int] = {
-    SecurityType.COMMON_STOCK: 1,
-    SecurityType.ADR: 2,
-    SecurityType.ETF: 3,
-    SecurityType.PREFERRED_STOCK: 4,
-    SecurityType.DEBT: 5,
-}
 
 
 def select_primary_instrument_index(instruments: tuple[NormalizedInstrument, ...]) -> int | None:
@@ -37,7 +32,7 @@ def select_primary_instrument_index(instruments: tuple[NormalizedInstrument, ...
 
     def _rank(idx: int) -> tuple[int, int, str, str]:
         inst = instruments[idx]
-        st_rank = _SECURITY_TYPE_PRIMARY_RANK.get(inst.security_type, 99)
+        st_rank = SECURITY_TYPE_PRIMARY_RANK.get(inst.security_type, 99)
         mic_rank = min(
             (PRIMARY_MIC_RANK.get(lst.exchange, 99) for lst in inst.listings),
             default=99,
@@ -130,6 +125,28 @@ async def reconcile_single_instrument(
                         "incoming_issuer_id": str(issuer_id),
                         "share_class_figi": norm_inst.share_class_figi,
                         "figi_composite": norm_inst.figi_composite,
+                    },
+                )
+            )
+            return None
+
+        # Guardrail (Story 6 coexistence): never resurrect or mutate terminal instruments.
+        if matched.status != InstrumentStatus.ACTIVE:
+            outcome.quarantine_events.append(
+                QuarantineEvent(
+                    source="openfigi" if norm_inst.from_openfigi else "sec_edgar",
+                    entity_key=f"{issuer.cik}:{matched.instrument_id}",
+                    stage=QuarantineStage.MONITOR,
+                    severity=QuarantineSeverity.WARNING,
+                    failure_code="TERMINAL_ENTITY_OBSERVED_IN_SNAPSHOT",
+                    detail=(
+                        f"Matched instrument {matched.instrument_id} has terminal status "
+                        f"'{matched.status}'; skipping snapshot mutations"
+                    ),
+                    payload_json={
+                        "cik": issuer.cik,
+                        "instrument_id": str(matched.instrument_id),
+                        "status": str(matched.status),
                     },
                 )
             )

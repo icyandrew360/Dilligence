@@ -353,6 +353,161 @@ class IdentifierRepository(BaseRepository):
                 assert closed is not None
                 return closed
 
+    async def close_all_active_security_identifiers(
+        self,
+        instrument_id: UUID,
+        valid_to: date,
+    ) -> list[SecurityIdentifier]:
+        """Atomically close every open security_identifier row for instrument_id."""
+        async with self._conn.transaction(), translate_pg_errors():
+            async with self._conn.cursor() as cur:
+                await cur.execute(
+                    """
+                        SELECT instrument_id
+                        FROM reference.instrument
+                        WHERE instrument_id = %s
+                        FOR UPDATE
+                        """,
+                    (instrument_id,),
+                )
+                if await cur.fetchone() is None:
+                    raise EntityNotFoundError(f"Instrument {instrument_id} not found")
+
+            async with self._conn.cursor(
+                row_factory=pydantic_row(SecurityIdentifier)
+            ) as cur:
+                await cur.execute(
+                    f"""
+                        SELECT {_SEC_IDENT_COLUMNS}
+                        FROM reference.security_identifier
+                        WHERE instrument_id = %s
+                          AND valid_to IS NULL
+                        ORDER BY identifier_type ASC, valid_from ASC, identifier_id ASC
+                        FOR UPDATE
+                        """,
+                    (instrument_id,),
+                )
+                active_rows = await cur.fetchall()
+                closed_rows: list[SecurityIdentifier] = []
+                for row in active_rows:
+                    if valid_to <= row.valid_from:
+                        raise TemporalValidationError(
+                            f"valid_to ({valid_to}) must be strictly after active "
+                            f"{row.identifier_type} valid_from ({row.valid_from})"
+                        )
+                    await cur.execute(
+                        f"""
+                            UPDATE reference.security_identifier
+                            SET valid_to = %s
+                            WHERE identifier_id = %s
+                            RETURNING {_SEC_IDENT_COLUMNS}
+                            """,
+                        (valid_to, row.identifier_id),
+                    )
+                    closed = await cur.fetchone()
+                    assert closed is not None
+                    closed_rows.append(closed)
+                return closed_rows
+
+    async def splice_security_identifier(
+        self,
+        instrument_id: UUID,
+        data: SecurityIdentifierTransition,
+    ) -> TemporalTransitionResult[SecurityIdentifier]:
+        """Atomically split the security_identifier interval containing effective_date."""
+        async with self._conn.transaction(), translate_pg_errors():
+            async with self._conn.cursor() as cur:
+                await cur.execute(
+                    """
+                        SELECT instrument_id
+                        FROM reference.instrument
+                        WHERE instrument_id = %s
+                        FOR UPDATE
+                        """,
+                    (instrument_id,),
+                )
+                if await cur.fetchone() is None:
+                    raise EntityNotFoundError(f"Instrument {instrument_id} not found")
+
+            async with self._conn.cursor(
+                row_factory=pydantic_row(SecurityIdentifier)
+            ) as cur:
+                await cur.execute(
+                    f"""
+                        SELECT {_SEC_IDENT_COLUMNS}
+                        FROM reference.security_identifier
+                        WHERE instrument_id = %s
+                          AND identifier_type = %s
+                          AND daterange(valid_from, valid_to, '[)') @> %s::date
+                        ORDER BY valid_from ASC, identifier_id ASC
+                        FOR UPDATE
+                        """,
+                    (instrument_id, data.identifier_type, data.effective_date),
+                )
+                matches = await cur.fetchall()
+
+                containing: SecurityIdentifier | None
+                if data.previous_identifier_id is not None:
+                    containing = next(
+                        (r for r in matches if r.identifier_id == data.previous_identifier_id),
+                        None,
+                    )
+                elif data.previous_value is not None:
+                    containing = next(
+                        (r for r in matches if r.identifier_value == data.previous_value),
+                        None,
+                    )
+                elif len(matches) > 1:
+                    raise TemporalValidationError(
+                        f"Multiple {data.identifier_type} intervals contain {data.effective_date} "
+                        f"for instrument {instrument_id}; specify previous_identifier_id or "
+                        "previous_value"
+                    )
+                else:
+                    containing = matches[0] if matches else None
+
+                if containing is None:
+                    raise TemporalValidationError(
+                        f"No {data.identifier_type} interval contains effective_date "
+                        f"({data.effective_date}) for instrument {instrument_id}"
+                    )
+
+                if containing.identifier_value == data.identifier_value:
+                    return TemporalTransitionResult(closed=None, opened=containing, changed=False)
+
+                return await self._splice_interval_row(
+                    cur,
+                    table="security_identifier",
+                    pk_column="identifier_id",
+                    pk_value=containing.identifier_id,
+                    columns_sql=_SEC_IDENT_COLUMNS,
+                    insert_columns=(
+                        "instrument_id",
+                        "identifier_type",
+                        "identifier_value",
+                        "valid_from",
+                        "valid_to",
+                    ),
+                    effective_date=data.effective_date,
+                    requested_valid_to=data.valid_to,
+                    original_valid_from=containing.valid_from,
+                    original_valid_to=containing.valid_to,
+                    new_row_values=lambda vf, vt: (
+                        instrument_id,
+                        data.identifier_type,
+                        data.identifier_value,
+                        vf,
+                        vt,
+                    ),
+                    tail_row_values=lambda vf, vt: (
+                        instrument_id,
+                        containing.identifier_type,
+                        containing.identifier_value,
+                        vf,
+                        vt,
+                    ),
+                )
+
     async def list_security_identifiers(
         self,
         instrument_id: UUID,
@@ -624,6 +779,78 @@ class IdentifierRepository(BaseRepository):
                 closed = await cur.fetchone()
                 assert closed is not None
                 return closed
+
+    async def splice_listing_identifier(
+        self,
+        listing_id: UUID,
+        data: ListingIdentifierTransition,
+    ) -> TemporalTransitionResult[ListingIdentifier]:
+        """Atomically split the listing_identifier interval containing effective_date."""
+        async with self._conn.transaction(), translate_pg_errors():
+            async with self._conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT listing_id FROM reference.listing WHERE listing_id = %s FOR UPDATE",
+                    (listing_id,),
+                )
+                if await cur.fetchone() is None:
+                    raise EntityNotFoundError(f"Listing {listing_id} not found")
+
+            async with self._conn.cursor(
+                row_factory=pydantic_row(ListingIdentifier)
+            ) as cur:
+                await cur.execute(
+                    f"""
+                        SELECT {_LISTING_IDENT_COLUMNS}
+                        FROM reference.listing_identifier
+                        WHERE listing_id = %s
+                          AND identifier_type = %s
+                          AND daterange(valid_from, valid_to, '[)') @> %s::date
+                        FOR UPDATE
+                        """,
+                    (listing_id, data.identifier_type, data.effective_date),
+                )
+                containing = await cur.fetchone()
+                if containing is None:
+                    raise TemporalValidationError(
+                        f"No {data.identifier_type} interval contains effective_date "
+                        f"({data.effective_date}) for listing {listing_id}"
+                    )
+
+                if containing.identifier_value == data.identifier_value:
+                    return TemporalTransitionResult(closed=None, opened=containing, changed=False)
+
+                return await self._splice_interval_row(
+                    cur,
+                    table="listing_identifier",
+                    pk_column="listing_identifier_id",
+                    pk_value=containing.listing_identifier_id,
+                    columns_sql=_LISTING_IDENT_COLUMNS,
+                    insert_columns=(
+                        "listing_id",
+                        "identifier_type",
+                        "identifier_value",
+                        "valid_from",
+                        "valid_to",
+                    ),
+                    effective_date=data.effective_date,
+                    requested_valid_to=data.valid_to,
+                    original_valid_from=containing.valid_from,
+                    original_valid_to=containing.valid_to,
+                    new_row_values=lambda vf, vt: (
+                        listing_id,
+                        data.identifier_type,
+                        data.identifier_value,
+                        vf,
+                        vt,
+                    ),
+                    tail_row_values=lambda vf, vt: (
+                        listing_id,
+                        containing.identifier_type,
+                        containing.identifier_value,
+                        vf,
+                        vt,
+                    ),
+                )
 
     async def list_listing_identifiers(
         self,

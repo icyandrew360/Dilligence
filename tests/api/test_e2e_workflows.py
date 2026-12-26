@@ -268,6 +268,11 @@ async def test_openapi_schema_complete_contract() -> None:
         ("GET", "/api/v1/universe"),
         ("GET", "/api/v1/universe/range"),
         ("GET", "/api/v1/universe/diff"),
+        # Corporate Actions & Lifecycle Maintenance
+        ("POST", "/api/v1/corporate-actions/apply"),
+        ("POST", "/api/v1/corporate-actions/replay"),
+        ("GET", "/api/v1/corporate-actions/events"),
+        ("GET", "/api/v1/corporate-actions/events/{event_id}"),
     }
     assert actual_operations == expected_operations
 

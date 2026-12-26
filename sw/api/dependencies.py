@@ -15,6 +15,7 @@ from sw.security_master.domain.exceptions import InvalidQueryError
 from sw.security_master.domain.models.base import UpperCodeStr
 from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services import (
+    CorporateActionReplayRunner,
     LineageService,
     ResolutionService,
     UniverseFilter,
@@ -59,6 +60,11 @@ def get_lineage_service(postgres: PostgresDep) -> LineageService:
 def get_universe_service(postgres: PostgresDep) -> UniverseService:
     """Return a pool-backed survivorship-bias-free UniverseService."""
     return UniverseService(postgres)
+
+
+def get_corporate_action_runner() -> CorporateActionReplayRunner:
+    """Return a stateless CorporateActionReplayRunner for request-scoped UoW execution."""
+    return CorporateActionReplayRunner()
 
 
 def resolve_as_of_date(
@@ -151,6 +157,9 @@ ReadUoWDep = Annotated[SecurityMasterUnitOfWork, Depends(get_read_uow)]
 ResolutionSvcDep = Annotated[ResolutionService, Depends(get_resolution_service)]
 LineageSvcDep = Annotated[LineageService, Depends(get_lineage_service)]
 UniverseSvcDep = Annotated[UniverseService, Depends(get_universe_service)]
+CorporateActionRunnerDep = Annotated[
+    CorporateActionReplayRunner, Depends(get_corporate_action_runner)
+]
 AsOfDateDep = Annotated[date, Depends(resolve_as_of_date)]
 FilingAsOfDep = Annotated[datetime | None, Depends(parse_filing_as_of)]
 UniverseFilterDep = Annotated[UniverseFilter, Depends(get_universe_filter)]

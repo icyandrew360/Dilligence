@@ -12,9 +12,16 @@ from psycopg import errors as pg_errors
 class SecurityMasterError(Exception):
     """Base exception for Security Master domain and persistence errors."""
 
-    def __init__(self, message: str, *, constraint_name: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        constraint_name: str | None = None,
+        error_code: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.constraint_name = constraint_name
+        self.error_code = error_code
 
 
 class EntityNotFoundError(SecurityMasterError):
@@ -54,8 +61,9 @@ class AmbiguousResolutionError(SecurityMasterError):
         *,
         matches: Sequence[Any] = (),
         item_index: int | None = None,
+        error_code: str | None = None,
     ) -> None:
-        super().__init__(message)
+        super().__init__(message, error_code=error_code)
         self.matches: tuple[Any, ...] = tuple(matches)
         self.item_index: int | None = item_index
 

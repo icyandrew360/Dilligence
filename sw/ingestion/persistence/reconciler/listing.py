@@ -15,7 +15,7 @@ from sw.ingestion.models import (
 )
 from sw.ingestion.normalization.mic import PRIMARY_MIC_RANK
 from sw.ingestion.persistence.crosswalk_repo import CrosswalkRepository
-from sw.security_master.domain.enums import ListingIdentifierType
+from sw.security_master.domain.enums import ListingIdentifierType, ListingStatus
 from sw.security_master.domain.exceptions import TemporalOverlapError, TemporalValidationError
 from sw.security_master.domain.models import (
     Instrument,
@@ -119,13 +119,54 @@ async def reconcile_listings_for_instrument(
                 external_key=listing_ext_key,
             )
             if mapped_lst is not None:
-                listing = await uow.listings.get_listing(mapped_lst.internal_id)
+                candidate_mapped = await uow.listings.get_listing(mapped_lst.internal_id)
+                if candidate_mapped is not None and candidate_mapped.status == ListingStatus.DELISTED:
+                    # Prefer a newer active listing on the same venue if relisted after transfer.
+                    active_same_venue = [
+                        lst
+                        for lst in existing_listings
+                        if lst.exchange == norm_lst.exchange and lst.status != ListingStatus.DELISTED
+                    ]
+                    listing = (
+                        active_same_venue[0] if len(active_same_venue) == 1 else candidate_mapped
+                    )
+                else:
+                    listing = candidate_mapped
 
         # 4. Existing listing on the same instrument + exchange (e.g. manually seeded)
         if listing is None:
             same_venue = [lst for lst in existing_listings if lst.exchange == norm_lst.exchange]
-            if len(same_venue) == 1:
+            active_same_venue = [lst for lst in same_venue if lst.status != ListingStatus.DELISTED]
+            if len(active_same_venue) == 1:
+                listing = active_same_venue[0]
+            elif len(same_venue) == 1:
                 listing = same_venue[0]
+
+        # Guardrail (Story 6 coexistence): never reopen tickers/identifiers on delisted listings.
+        if listing is not None and listing.status == ListingStatus.DELISTED:
+            outcome.quarantine_events.append(
+                QuarantineEvent(
+                    source="sec_edgar",
+                    entity_key=f"{issuer.cik}:{listing.exchange}:{norm_lst.ticker}",
+                    stage=QuarantineStage.MONITOR,
+                    severity=QuarantineSeverity.WARNING,
+                    failure_code="TERMINAL_ENTITY_OBSERVED_IN_SNAPSHOT",
+                    detail=(
+                        f"Matched listing {listing.listing_id} ({listing.exchange}) is delisted "
+                        f"(delisted_date={listing.delisted_date}); skipping snapshot mutations"
+                    ),
+                    payload_json={
+                        "cik": issuer.cik,
+                        "listing_id": str(listing.listing_id),
+                        "exchange": listing.exchange,
+                        "ticker": norm_lst.ticker,
+                        "delisted_date": (
+                            listing.delisted_date.isoformat() if listing.delisted_date else None
+                        ),
+                    },
+                )
+            )
+            continue
 
         listing_is_new = False
         if listing is None:

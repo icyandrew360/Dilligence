@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from sw.security_master.domain.rankings import PRIMARY_MIC_RANK
+
 
 @dataclass(frozen=True)
 class MicInfo:
@@ -22,53 +24,51 @@ _MIC_REGISTRY: dict[str, MicInfo] = {
         currency="USD",
         openfigi_exch_codes=("UN",),
         openfigi_mic_codes=("XNYS",),
-        primary_rank=1,
+        primary_rank=PRIMARY_MIC_RANK["XNYS"],
     ),
     "XNAS": MicInfo(
         mic="XNAS",
         currency="USD",
         openfigi_exch_codes=("UW", "UQ", "UR"),
         openfigi_mic_codes=("XNGS", "XNMS", "XNCM", "XNAS"),
-        primary_rank=2,
+        primary_rank=PRIMARY_MIC_RANK["XNAS"],
     ),
     "XASE": MicInfo(
         mic="XASE",
         currency="USD",
         openfigi_exch_codes=("UA",),
         openfigi_mic_codes=("XASE",),
-        primary_rank=3,
+        primary_rank=PRIMARY_MIC_RANK["XASE"],
     ),
     "ARCX": MicInfo(
         mic="ARCX",
         currency="USD",
         openfigi_exch_codes=("UP",),
         openfigi_mic_codes=("ARCX",),
-        primary_rank=4,
+        primary_rank=PRIMARY_MIC_RANK["ARCX"],
     ),
     "BATS": MicInfo(
         mic="BATS",
         currency="USD",
         openfigi_exch_codes=("UF",),
         openfigi_mic_codes=("BATS",),
-        primary_rank=5,
+        primary_rank=PRIMARY_MIC_RANK["BATS"],
     ),
     "IEXG": MicInfo(
         mic="IEXG",
         currency="USD",
         openfigi_exch_codes=("VF",),
         openfigi_mic_codes=("IEXG",),
-        primary_rank=6,
+        primary_rank=PRIMARY_MIC_RANK["IEXG"],
     ),
     "OTCM": MicInfo(
         mic="OTCM",
         currency="USD",
         openfigi_exch_codes=("PQ", "UV", "UD", "OO"),
         openfigi_mic_codes=("OTCM", "OOTC", "OTCQ", "OTCB", "PINX"),
-        primary_rank=7,
+        primary_rank=PRIMARY_MIC_RANK["OTCM"],
     ),
 }
-
-PRIMARY_MIC_RANK: dict[str, int] = {mic: info.primary_rank for mic, info in _MIC_REGISTRY.items()}
 
 _SEC_LABEL_TO_MIC: dict[str, str] = {
     # Nasdaq

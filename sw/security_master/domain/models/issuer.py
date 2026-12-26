@@ -20,6 +20,22 @@ from sw.security_master.domain.models.base import (
 )
 
 
+def canonicalize_cik(cik: str) -> str:
+    """Normalize numeric SEC CIKs (with optional 'CIK' prefix) to 10-digit zero-padded form.
+
+    Non-numeric strings are preserved after stripping whitespace for permissive domain usage.
+    """
+    stripped = cik.strip()
+    if not stripped:
+        raise InvalidQueryError("cik must not be empty or whitespace")
+    digits = stripped
+    if digits.upper().startswith("CIK"):
+        digits = digits[3:].strip()
+    if digits and digits.isascii() and digits.isdigit() and len(digits) <= 10:
+        return digits.zfill(10)
+    return stripped
+
+
 def cik_lookup_variants(cik: str) -> list[str]:
     """Return canonical 10-digit + unpadded lookup variants for SEC CIK queries.
 

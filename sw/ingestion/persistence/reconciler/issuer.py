@@ -9,6 +9,7 @@ from sw.ingestion.enums import QuarantineSeverity, QuarantineStage
 from sw.ingestion.metrics import IssuerReconcileOutcome
 from sw.ingestion.models import NormalizedIssuer, QuarantineEvent
 from sw.ingestion.persistence.crosswalk_repo import CrosswalkRepository
+from sw.security_master.domain.enums import IssuerStatus
 from sw.security_master.domain.exceptions import TemporalOverlapError
 from sw.security_master.domain.models import (
     IssuerHistoryCreate,
@@ -26,8 +27,11 @@ async def reconcile_issuer_core(
     run_id: UUID,
     as_of_date: date,
     outcome: IssuerReconcileOutcome,
-) -> tuple[UUID, bool]:
-    """Reconcile an issuer's canonical identity, formerNames backfill, and active SCD2 history."""
+) -> tuple[UUID, bool, bool]:
+    """Reconcile an issuer's canonical identity, formerNames backfill, and active SCD2 history.
+
+    Returns ``(issuer_id, is_new_issuer, is_active)``.
+    """
     mapped = await crosswalk.get_entity_map(
         source="sec_edgar",
         entity_type="issuer",
@@ -97,7 +101,7 @@ async def reconcile_issuer_core(
             run_id=run_id,
             metadata_json={"date_anchor_provenance": provenance},
         )
-        return issuer_id, is_new_issuer
+        return issuer_id, is_new_issuer, True
 
     # Existing issuer: ensure crosswalk exists without mutating provenance unnecessarily.
     await crosswalk.upsert_entity_map(
@@ -108,7 +112,29 @@ async def reconcile_issuer_core(
         run_id=run_id,
     )
 
-    # Historical formerNames backfill strictly preceding earliest persisted valid_from.
+    # Guardrail (Story 6 coexistence): never mutate or reopen issuer_history on terminal issuers;
+    # trailing SEC filings still ingest cleanly downstream.
+    existing_issuer = await uow.issuers.get_issuer(issuer_id)
+    if existing_issuer is not None and existing_issuer.status != IssuerStatus.ACTIVE:
+        outcome.quarantine_events.append(
+            QuarantineEvent(
+                source="sec_edgar",
+                entity_key=issuer.cik,
+                stage=QuarantineStage.MONITOR,
+                severity=QuarantineSeverity.INFO,
+                failure_code="TERMINAL_ISSUER_SYNC_SKIPPED",
+                detail=(
+                    f"Issuer {issuer_id} (CIK {issuer.cik}) has terminal status "
+                    f"'{existing_issuer.status}'; preserving issuer_history without reopening"
+                ),
+                payload_json={
+                    "issuer_id": str(issuer_id),
+                    "cik": issuer.cik,
+                    "status": str(existing_issuer.status),
+                },
+            )
+        )
+        return issuer_id, False, False
     existing_history = await uow.issuers.list_issuer_history(issuer_id)
     earliest_persisted = min((h.valid_from for h in existing_history), default=None)
     if issuer.former_names and earliest_persisted is not None:
@@ -145,7 +171,7 @@ async def reconcile_issuer_core(
             and active.cik == issuer.cik
             and active.country == effective_country
         ):
-            return issuer_id, False
+            return issuer_id, False, True
 
         if as_of_date <= active.valid_from:
             outcome.quarantine_events.append(
@@ -168,7 +194,7 @@ async def reconcile_issuer_core(
                     },
                 )
             )
-            return issuer_id, False
+            return issuer_id, False, True
 
     transition = await uow.issuers.transition_issuer_history(
         issuer_id,
@@ -183,4 +209,4 @@ async def reconcile_issuer_core(
         outcome.issuer_updated = True
         outcome.issuer_history_transitioned += 1
 
-    return issuer_id, False
+    return issuer_id, False, True

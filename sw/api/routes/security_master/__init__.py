@@ -2,6 +2,9 @@
 
 from fastapi import APIRouter
 
+from sw.api.routes.security_master.corporate_actions import (
+    router as corporate_actions_router,
+)
 from sw.api.routes.security_master.filings import router as filings_router
 from sw.api.routes.security_master.instruments import router as instruments_router
 from sw.api.routes.security_master.issuers import router as issuers_router
@@ -18,6 +21,7 @@ security_master_router.include_router(resolution_router)
 security_master_router.include_router(lineage_router)
 security_master_router.include_router(filings_router)
 security_master_router.include_router(universe_router)
+security_master_router.include_router(corporate_actions_router)
 
 __all__ = ["security_master_router"]
 

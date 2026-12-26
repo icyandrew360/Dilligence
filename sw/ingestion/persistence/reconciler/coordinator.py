@@ -61,7 +61,7 @@ class IdempotentReconciler:
                 return outcome
 
         # 1. Issuer & reference.issuer_history
-        issuer_id, is_new_issuer = await reconcile_issuer_core(
+        issuer_id, is_new_issuer, issuer_is_active = await reconcile_issuer_core(
             uow, crosswalk, issuer, run_id=run_id, as_of_date=as_of_date, outcome=outcome
         )
         outcome.issuer_id = issuer_id
@@ -76,17 +76,19 @@ class IdempotentReconciler:
             anchor_provenance = "observation_as_of_date"
 
         # 2. Instruments, security_identifier, listings, tickers, listing_identifier
-        await self._reconcile_instruments_and_listings(
-            uow,
-            crosswalk,
-            issuer,
-            issuer_id=issuer_id,
-            run_id=run_id,
-            as_of_date=as_of_date,
-            anchor_date=anchor_date,
-            anchor_provenance=anchor_provenance,
-            outcome=outcome,
-        )
+        # Guardrail (Story 6 coexistence): never create/reopen instruments on terminal issuers.
+        if issuer_is_active:
+            await self._reconcile_instruments_and_listings(
+                uow,
+                crosswalk,
+                issuer,
+                issuer_id=issuer_id,
+                run_id=run_id,
+                as_of_date=as_of_date,
+                anchor_date=anchor_date,
+                anchor_provenance=anchor_provenance,
+                outcome=outcome,
+            )
 
         # 3. Filings (sorted CTE UNNEST bulk upsert)
         await reconcile_filings(

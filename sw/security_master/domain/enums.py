@@ -88,3 +88,60 @@ class UniverseGrain(StrEnum):
 
     LISTING = "listing"
     INSTRUMENT = "instrument"
+
+
+class CorporateActionType(StrEnum):
+    """Supported corporate action & lifecycle maintenance event types."""
+
+    TICKER_CHANGE = "ticker_change"
+    IDENTIFIER_CHANGE = "identifier_change"
+    DELISTING = "delisting"
+    MERGER = "merger"
+    ACQUISITION = "acquisition"
+    SPINOFF = "spinoff"
+    CONVERSION = "conversion"
+    BANKRUPTCY = "bankruptcy"
+    EXCHANGE_TRANSFER = "exchange_transfer"
+    ISSUER_RENAME = "issuer_rename"
+    PRIMARY_UPDATE = "primary_update"
+    STATUS_UPDATE = "status_update"
+
+
+class CorporateActionStatus(StrEnum):
+    """Processing status of an event in ingestion.corporate_action_event."""
+
+    PENDING = "pending"
+    APPLIED = "applied"
+    SKIPPED_NOOP = "skipped_noop"
+    QUARANTINED = "quarantined"
+    FAILED = "failed"
+    SUPERSEDED = "superseded"
+
+
+class CorporateActionRunStatus(StrEnum):
+    """Execution status of a corporate action replay run."""
+
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    PARTIAL_SUCCESS = "partial_success"
+    FAILED = "failed"
+
+
+class AffectedEntityType(StrEnum):
+    """Entity kind recorded in ingestion.corporate_action_affected_entity."""
+
+    ISSUER = "issuer"
+    INSTRUMENT = "instrument"
+    LISTING = "listing"
+    LINEAGE = "lineage"
+
+
+class AffectedEntityRole(StrEnum):
+    """Role played by an entity in a corporate action audit record."""
+
+    TARGET = "target"
+    PREDECESSOR = "predecessor"
+    SUCCESSOR = "successor"
+    CREATED = "created"
+    CASCADED = "cascaded"
+    PROMOTED_PRIMARY = "promoted_primary"

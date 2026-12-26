@@ -73,9 +73,10 @@ class IngestionRunRepository:
         run_id: UUID,
         *,
         status: RunStatus,
-        metrics: RunMetrics,
+        metrics: RunMetrics | dict[str, Any],
         error_summary: str | None = None,
     ) -> IngestionRunRecord:
+        metrics_payload = metrics if isinstance(metrics, dict) else metrics.to_dict()
         query = f"""
             UPDATE ingestion.ingestion_run
             SET status = %(status)s,
@@ -91,7 +92,7 @@ class IngestionRunRepository:
                 {
                     "run_id": run_id,
                     "status": str(status),
-                    "metrics_json": Jsonb(metrics.to_dict()),
+                    "metrics_json": Jsonb(metrics_payload),
                     "error_summary": error_summary,
                 },
             )
@@ -99,15 +100,26 @@ class IngestionRunRepository:
             assert row is not None
             return row
 
-    async def list_recent_runs(self, *, limit: int = 20) -> list[IngestionRunRecord]:
+    async def list_recent_runs(
+        self,
+        *,
+        pipeline_name: str | None = None,
+        limit: int = 20,
+    ) -> list[IngestionRunRecord]:
+        params: dict[str, Any] = {"limit": limit}
+        where_sql = ""
+        if pipeline_name is not None:
+            params["pipeline_name"] = pipeline_name
+            where_sql = "WHERE pipeline_name = %(pipeline_name)s"
         query = f"""
             SELECT {_RUN_COLUMNS}
             FROM ingestion.ingestion_run
+            {where_sql}
             ORDER BY started_at DESC
             LIMIT %(limit)s
         """
         async with self._conn.cursor(row_factory=pydantic_row(IngestionRunRecord)) as cur:
-            await cur.execute(query, {"limit": limit})
+            await cur.execute(query, params)
             return await cur.fetchall()
 
     async def insert_quarantine_records(

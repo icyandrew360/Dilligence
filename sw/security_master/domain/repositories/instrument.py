@@ -100,6 +100,16 @@ class InstrumentRepository(BaseRepository):
         """
         return await self._fetch_all(query, {"issuer_id": issuer_id}, Instrument)
 
+    async def list_active_by_issuer(self, issuer_id: UUID) -> list[Instrument]:
+        query = f"""
+            SELECT {_INSTRUMENT_COLUMNS}
+            FROM reference.instrument
+            WHERE issuer_id = %(issuer_id)s
+              AND status = 'active'
+            ORDER BY is_primary DESC, created_at ASC, instrument_id ASC
+        """
+        return await self._fetch_all(query, {"issuer_id": issuer_id}, Instrument)
+
     async def update_instrument(self, instrument_id: UUID, data: InstrumentUpdate) -> Instrument:
         return await self._patch_by_pk(
             table="instrument",

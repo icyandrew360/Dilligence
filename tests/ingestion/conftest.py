@@ -179,6 +179,26 @@ async def cleanup_test_ciks(
             )
             await cur.execute(
                 """
+                DELETE FROM ingestion.corporate_action_event
+                WHERE event_id IN (
+                    SELECT ae.event_id
+                    FROM ingestion.corporate_action_affected_entity ae
+                    WHERE (ae.entity_type = 'issuer' AND ae.entity_id = ANY(%s::uuid[]))
+                       OR (ae.entity_type = 'instrument' AND ae.entity_id IN (
+                           SELECT instrument_id FROM reference.instrument
+                           WHERE issuer_id = ANY(%s::uuid[])
+                       ))
+                       OR (ae.entity_type = 'listing' AND ae.entity_id IN (
+                           SELECT l.listing_id FROM reference.listing l
+                           JOIN reference.instrument i ON i.instrument_id = l.instrument_id
+                           WHERE i.issuer_id = ANY(%s::uuid[])
+                       ))
+                )
+                """,
+                (issuer_ids, issuer_ids, issuer_ids),
+            )
+            await cur.execute(
+                """
                 DELETE FROM ingestion.source_entity_map
                 WHERE (entity_type = 'issuer' AND internal_id = ANY(%s::uuid[]))
                    OR (entity_type = 'instrument' AND internal_id IN (
@@ -224,6 +244,10 @@ async def cleanup_test_ciks(
                     SELECT artifact_id FROM ingestion.raw_artifact WHERE run_id = ANY(%s::uuid[])
                 )
                 """,
+                (run_ids,),
+            )
+            await cur.execute(
+                "DELETE FROM ingestion.corporate_action_event WHERE run_id = ANY(%s::uuid[])",
                 (run_ids,),
             )
             await cur.execute(

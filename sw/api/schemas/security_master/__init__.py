@@ -5,6 +5,11 @@ from sw.api.schemas.security_master.common import (
     CaseInsensitiveResolutionIdentifierType,
     CaseInsensitiveSecurityIdentifierType,
 )
+from sw.api.schemas.security_master.corporate_actions import (
+    MAX_CORPORATE_ACTION_BATCH_SIZE,
+    CorporateActionApplyRequest,
+    CorporateActionReplayRequest,
+)
 from sw.api.schemas.security_master.filings import (
     FilingCreateRequest,
     FilingUpdateRequest,
@@ -53,6 +58,7 @@ from sw.api.schemas.security_master.resolution import (
 )
 
 __all__ = [
+    "MAX_CORPORATE_ACTION_BATCH_SIZE",
     "MAX_RESOLUTION_BATCH_SIZE",
     "BatchIdentifierResolveRequest",
     "BatchIdentifierResolveResponse",
@@ -63,6 +69,8 @@ __all__ = [
     "CaseInsensitiveSecurityIdentifierType",
     "CloseActiveListingIdentifierRequest",
     "CloseActiveSecurityIdentifierRequest",
+    "CorporateActionApplyRequest",
+    "CorporateActionReplayRequest",
     "FilingCreateRequest",
     "FilingUpdateRequest",
     "FilingUpsertRequest",
