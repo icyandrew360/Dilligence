@@ -71,3 +71,17 @@ def test_api_does_not_depend_on_security_master_ingestion() -> None:
         ("sw.security_master.ingestion",),
     )
     assert violations == []
+
+
+def test_production_code_does_not_import_acceptance_packages() -> None:
+    violations: list[str] = []
+    for py_file in sorted(SW_ROOT.rglob("*.py")):
+        rel_parts = py_file.relative_to(SW_ROOT).parts
+        if "acceptance" in rel_parts:
+            continue
+        rel = py_file.relative_to(PROJECT_ROOT).as_posix()
+        for mod in sorted(_imported_modules(py_file)):
+            parts = mod.split(".")
+            if "acceptance" in parts and parts[0] == "sw":
+                violations.append(f"{rel} imports acceptance module {mod!r}")
+    assert violations == []

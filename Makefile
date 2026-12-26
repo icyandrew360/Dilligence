@@ -1,6 +1,6 @@
 COMPOSE := docker compose --env-file env/.env
 
-.PHONY: all down build db-ps db-logs db-migrate api test lint
+.PHONY: all down build db-ps db-logs db-migrate api test test-acceptance test-fast lint
 
 all:
 	$(COMPOSE) up -d
@@ -28,6 +28,12 @@ api:
 
 test:
 	$(COMPOSE) run --rm test
+
+test-acceptance:
+	$(COMPOSE) run --rm test pytest -m acceptance
+
+test-fast:
+	$(COMPOSE) run --rm test pytest -m "not acceptance"
 
 lint:
 	ruff check sw tests
