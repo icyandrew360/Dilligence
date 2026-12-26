@@ -196,7 +196,7 @@ async def list_listing_identifiers(
 ) -> list[ListingIdentifier]:
     if await uow.listings.get_listing(listing_id) is None:
         raise EntityNotFoundError(f"Listing {listing_id} not found")
-    return await uow.identifiers.list_listing_identifiers(
+    return await uow.listing_identifiers.list_listing_identifiers(
         listing_id,
         identifier_type=identifier_type,
         as_of=as_of,
@@ -215,7 +215,7 @@ async def add_listing_identifier(
 ) -> ListingIdentifier:
     if await uow.listings.get_listing(listing_id) is None:
         raise EntityNotFoundError(f"Listing {listing_id} not found")
-    return await uow.identifiers.add_listing_identifier(payload.to_domain(listing_id))
+    return await uow.listing_identifiers.add_listing_identifier(payload.to_domain(listing_id))
 
 
 @router.post(
@@ -227,7 +227,7 @@ async def transition_listing_identifier(
     payload: ListingIdentifierTransitionRequest,
     uow: UoWDep,
 ) -> TemporalTransitionResult[ListingIdentifier]:
-    return await uow.identifiers.transition_listing_identifier(
+    return await uow.listing_identifiers.transition_listing_identifier(
         listing_id,
         payload.to_domain(),
         require_active=payload.require_active,
@@ -243,7 +243,7 @@ async def close_active_listing_identifier(
     payload: CloseActiveListingIdentifierRequest,
     uow: UoWDep,
 ) -> ListingIdentifier:
-    return await uow.identifiers.close_active_listing_identifier(
+    return await uow.listing_identifiers.close_active_listing_identifier(
         listing_id,
         payload.identifier_type,
         payload.valid_to,
@@ -259,7 +259,7 @@ async def close_listing_identifier(
     payload: CloseIntervalRequest,
     uow: UoWDep,
 ) -> ListingIdentifier:
-    return await uow.identifiers.close_listing_identifier(
+    return await uow.listing_identifiers.close_listing_identifier(
         listing_identifier_id,
         payload.valid_to,
     )

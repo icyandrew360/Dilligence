@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
-from sw.core.ingestion.enums import QuarantineSeverity, QuarantineStage
-from sw.core.ingestion.models import QuarantineEvent
+from sw.core.audit.enums import QuarantineSeverity, QuarantineStage
+from sw.core.audit.models import QuarantineEvent
 from sw.security_master.domain.enums import IssuerStatus
 from sw.security_master.domain.exceptions import TemporalOverlapError
 from sw.security_master.domain.models import (
@@ -14,10 +14,10 @@ from sw.security_master.domain.models import (
     IssuerHistoryInput,
     IssuerHistoryTransition,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.ingestion.metrics import IssuerReconcileOutcome
 from sw.security_master.ingestion.models import NormalizedIssuer
 from sw.security_master.ingestion.persistence.crosswalk_repo import CrosswalkRepository
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 
 async def reconcile_issuer_core(

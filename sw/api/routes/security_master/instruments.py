@@ -95,7 +95,7 @@ async def list_security_identifiers(
 ) -> list[SecurityIdentifier]:
     if await uow.instruments.get_instrument(instrument_id) is None:
         raise EntityNotFoundError(f"Instrument {instrument_id} not found")
-    return await uow.identifiers.list_security_identifiers(
+    return await uow.security_identifiers.list_security_identifiers(
         instrument_id,
         identifier_type=identifier_type,
         as_of=as_of,
@@ -114,7 +114,7 @@ async def add_security_identifier(
 ) -> SecurityIdentifier:
     if await uow.instruments.get_instrument(instrument_id) is None:
         raise EntityNotFoundError(f"Instrument {instrument_id} not found")
-    return await uow.identifiers.add_security_identifier(payload.to_domain(instrument_id))
+    return await uow.security_identifiers.add_security_identifier(payload.to_domain(instrument_id))
 
 
 @router.post(
@@ -126,7 +126,7 @@ async def transition_security_identifier(
     payload: SecurityIdentifierTransitionRequest,
     uow: UoWDep,
 ) -> TemporalTransitionResult[SecurityIdentifier]:
-    return await uow.identifiers.transition_security_identifier(
+    return await uow.security_identifiers.transition_security_identifier(
         instrument_id,
         payload.to_domain(),
         require_active=payload.require_active,
@@ -142,7 +142,7 @@ async def close_active_security_identifier(
     payload: CloseActiveSecurityIdentifierRequest,
     uow: UoWDep,
 ) -> SecurityIdentifier:
-    return await uow.identifiers.close_active_security_identifier(
+    return await uow.security_identifiers.close_active_security_identifier(
         instrument_id,
         payload.identifier_type,
         payload.valid_to,
@@ -159,4 +159,4 @@ async def close_security_identifier(
     payload: CloseIntervalRequest,
     uow: UoWDep,
 ) -> SecurityIdentifier:
-    return await uow.identifiers.close_security_identifier(identifier_id, payload.valid_to)
+    return await uow.security_identifiers.close_security_identifier(identifier_id, payload.valid_to)

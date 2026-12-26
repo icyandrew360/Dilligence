@@ -10,18 +10,18 @@ import sys
 from datetime import date
 from pathlib import Path
 
+from sw.core.audit.enums import IngestionMode
+from sw.core.audit.run_repo import RunAuditRepository
 from sw.core.config import Settings
 from sw.core.database.postgres import PostgresClient
-from sw.core.ingestion.enums import IngestionMode
-from sw.core.ingestion.persistence.run_repo import IngestionRunRepository
 from sw.security_master.domain.enums import CorporateActionStatus
 from sw.security_master.domain.models.corporate_action import CorporateActionApplyOptions
 from sw.security_master.ingestion.config import IngestionSettings
-from sw.security_master.ingestion.corporate_actions import (
-    CorporateActionLedgerRepository,
-    CorporateActionReplayOrchestrator,
-)
+from sw.security_master.ingestion.corporate_actions import CorporateActionReplayOrchestrator
 from sw.security_master.ingestion.pipeline.orchestrator import ReferenceIngestionOrchestrator
+from sw.security_master.persistence.repositories.corporate_action_ledger import (
+    CorporateActionLedgerRepository,
+)
 
 
 def _parse_ciks(value: str | None) -> list[str] | None:
@@ -172,7 +172,7 @@ async def _run_async(args: argparse.Namespace) -> int:
     try:
         if args.command == "status":
             async with postgres.connection() as conn:
-                runs = await IngestionRunRepository(conn).list_recent_runs(limit=args.limit)
+                runs = await RunAuditRepository(conn).list_recent_runs(limit=args.limit)
             payload = [r.model_dump(mode="json") for r in runs]
             print(json.dumps(payload, indent=2))
             return 0
@@ -181,7 +181,7 @@ async def _run_async(args: argparse.Namespace) -> int:
             ca_orch = CorporateActionReplayOrchestrator(postgres, ing_settings)
             if args.ca_command == "status":
                 async with postgres.connection() as conn:
-                    runs = await IngestionRunRepository(conn).list_recent_runs(
+                    runs = await RunAuditRepository(conn).list_recent_runs(
                         pipeline_name=CorporateActionReplayOrchestrator.PIPELINE_NAME,
                         limit=args.limit,
                     )

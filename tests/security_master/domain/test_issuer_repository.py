@@ -20,7 +20,7 @@ from sw.security_master.domain.models import (
     IssuerHistoryTransition,
     IssuerUpdate,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 
 async def test_create_and_update_issuer_with_history(uow: SecurityMasterUnitOfWork) -> None:

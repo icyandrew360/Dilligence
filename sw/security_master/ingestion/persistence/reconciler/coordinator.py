@@ -5,8 +5,7 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
-from sw.core.ingestion.enums import QuarantineSeverity
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.core.audit.enums import QuarantineSeverity
 from sw.security_master.ingestion.metrics import IssuerReconcileOutcome
 from sw.security_master.ingestion.models import NormalizedIssuer
 from sw.security_master.ingestion.persistence.crosswalk_repo import CrosswalkRepository
@@ -19,6 +18,8 @@ from sw.security_master.ingestion.persistence.reconciler.issuer import reconcile
 from sw.security_master.ingestion.persistence.reconciler.listing import (
     reconcile_listings_for_instrument,
 )
+from sw.security_master.persistence.locks import lock_cik
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 
 class IdempotentReconciler:
@@ -44,11 +45,7 @@ class IdempotentReconciler:
 
         # Unconditional transaction-scoped advisory lock per CIK (eliminates check-then-lock races
         # and serializes concurrent runs touching the same issuer).
-        async with uow.connection.cursor() as cur:
-            await cur.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                (f"sec_edgar:cik:{issuer.cik}",),
-            )
+        await lock_cik(uow.connection, issuer.cik)
 
         # Layer 1: composite per-issuer input fingerprint short-circuit.
         if not force_reprocess:

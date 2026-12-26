@@ -22,6 +22,7 @@ from sw.api.dependencies import (
 )
 from sw.api.errors import PROBLEM_MEDIA_TYPE, register_exception_handlers
 from sw.api.middleware import RequestContextMiddleware
+from sw.core.database.errors import DatabaseUnavailableError, QueryTimeoutError
 from sw.security_master.domain.enums import SecurityType, UniverseGrain
 from sw.security_master.domain.exceptions import (
     AmbiguousResolutionError,
@@ -130,6 +131,14 @@ def _build_error_test_app() -> FastAPI:
     async def err_query_timeout() -> None:
         raise psycopg.errors.QueryCanceled("canceling statement due to statement timeout")
 
+    @app.get("/err/platform-db-unavailable")
+    async def err_platform_db_unavailable() -> None:
+        raise DatabaseUnavailableError("secret pool connection string")
+
+    @app.get("/err/platform-query-timeout")
+    async def err_platform_query_timeout() -> None:
+        raise QueryTimeoutError("statement timeout exceeded")
+
     @app.get("/echo/ticker")
     async def echo_ticker(ticker: Annotated[UpperCodeStr, Query()]) -> dict[str, str]:
         return {"ticker": ticker}
@@ -155,7 +164,9 @@ def _build_error_test_app() -> FastAPI:
         ("/err/invalid-query", 422, "validation_error", None),
         ("/err/pool-timeout", 503, "service_unavailable", None),
         ("/err/operational", 503, "service_unavailable", None),
+        ("/err/platform-db-unavailable", 503, "service_unavailable", None),
         ("/err/query-timeout", 504, "query_timeout", None),
+        ("/err/platform-query-timeout", 504, "query_timeout", None),
     ],
 )
 async def test_exception_mapping(

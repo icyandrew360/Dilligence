@@ -27,7 +27,7 @@ from sw.security_master.domain.models import (
     SecurityIdentifierCreate,
     SecurityIdentifierTransition,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services import (
     IdentifierLookupKey,
     ResolutionService,
@@ -292,7 +292,7 @@ async def test_unified_identifier_resolution_all_schemes_and_cik(
     )
 
     # Instrument-level identifiers with rotation + multiple concurrent FIGI_COMPOSITEs
-    await uow.identifiers.add_security_identifier(
+    await uow.security_identifiers.add_security_identifier(
         SecurityIdentifierCreate(
             instrument_id=inst.instrument_id,
             identifier_type=SecurityIdentifierType.ISIN,
@@ -300,7 +300,7 @@ async def test_unified_identifier_resolution_all_schemes_and_cik(
             valid_from=date(2015, 1, 1),
         )
     )
-    await uow.identifiers.add_security_identifier(
+    await uow.security_identifiers.add_security_identifier(
         SecurityIdentifierCreate(
             instrument_id=inst.instrument_id,
             identifier_type=SecurityIdentifierType.CUSIP,
@@ -308,7 +308,7 @@ async def test_unified_identifier_resolution_all_schemes_and_cik(
             valid_from=date(2015, 1, 1),
         )
     )
-    await uow.identifiers.transition_security_identifier(
+    await uow.security_identifiers.transition_security_identifier(
         inst.instrument_id,
         SecurityIdentifierTransition(
             identifier_type=SecurityIdentifierType.CUSIP,
@@ -316,7 +316,7 @@ async def test_unified_identifier_resolution_all_schemes_and_cik(
             effective_date=date(2020, 1, 1),
         ),
     )
-    await uow.identifiers.add_security_identifier(
+    await uow.security_identifiers.add_security_identifier(
         SecurityIdentifierCreate(
             instrument_id=inst.instrument_id,
             identifier_type=SecurityIdentifierType.FIGI_COMPOSITE,
@@ -324,7 +324,7 @@ async def test_unified_identifier_resolution_all_schemes_and_cik(
             valid_from=date(2017, 6, 1),
         )
     )
-    await uow.identifiers.add_security_identifier(
+    await uow.security_identifiers.add_security_identifier(
         SecurityIdentifierCreate(
             instrument_id=inst.instrument_id,
             identifier_type=SecurityIdentifierType.FIGI_COMPOSITE,
@@ -334,7 +334,7 @@ async def test_unified_identifier_resolution_all_schemes_and_cik(
     )
 
     # Listing-level identifiers with rotation
-    await uow.identifiers.add_listing_identifier(
+    await uow.listing_identifiers.add_listing_identifier(
         ListingIdentifierCreate(
             listing_id=listing_ny.listing_id,
             identifier_type=ListingIdentifierType.SEDOL,
@@ -342,7 +342,7 @@ async def test_unified_identifier_resolution_all_schemes_and_cik(
             valid_from=date(2017, 6, 1),
         )
     )
-    await uow.identifiers.transition_listing_identifier(
+    await uow.listing_identifiers.transition_listing_identifier(
         listing_ny.listing_id,
         ListingIdentifierTransition(
             identifier_type=ListingIdentifierType.SEDOL,
@@ -350,7 +350,7 @@ async def test_unified_identifier_resolution_all_schemes_and_cik(
             effective_date=date(2021, 3, 1),
         ),
     )
-    await uow.identifiers.add_listing_identifier(
+    await uow.listing_identifiers.add_listing_identifier(
         ListingIdentifierCreate(
             listing_id=listing_ny.listing_id,
             identifier_type=ListingIdentifierType.RIC,
@@ -482,7 +482,7 @@ async def test_batch_ticker_and_identifier_resolution(
         listing.listing_id,
         ListingTickerTransition(ticker="NEWT", effective_date=date(2021, 1, 1)),
     )
-    await uow.identifiers.add_security_identifier(
+    await uow.security_identifiers.add_security_identifier(
         SecurityIdentifierCreate(
             instrument_id=inst.instrument_id,
             identifier_type=SecurityIdentifierType.ISIN,
@@ -490,7 +490,7 @@ async def test_batch_ticker_and_identifier_resolution(
             valid_from=date(2018, 1, 1),
         )
     )
-    await uow.identifiers.add_listing_identifier(
+    await uow.listing_identifiers.add_listing_identifier(
         ListingIdentifierCreate(
             listing_id=listing.listing_id,
             identifier_type=ListingIdentifierType.SEDOL,

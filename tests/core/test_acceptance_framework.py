@@ -1,4 +1,4 @@
-"""Offline unit tests for sw.core.acceptance reusable primitives (no PostgreSQL required)."""
+"""Offline unit tests for tests.acceptance.framework reusable primitives (no PostgreSQL required)."""
 
 from __future__ import annotations
 
@@ -8,14 +8,14 @@ from aiohttp import web
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from sw.core.acceptance.api_client import AcceptanceApiClient
-from sw.core.acceptance.db import (
+from sw.core.config import Settings
+from sw.core.database.manager import DatabaseManager
+from tests.acceptance.framework.api_client import AcceptanceApiClient
+from tests.acceptance.framework.db import (
     _assert_safe_acceptance_db_name,
     resolve_acceptance_settings,
 )
-from sw.core.acceptance.http_fake import FakeHttpServer, conditional_bytes_response
-from sw.core.config import Settings
-from sw.core.database.manager import DatabaseManager
+from tests.acceptance.framework.http_fake import FakeHttpServer, conditional_bytes_response
 
 
 async def test_fake_http_server_routes_etag_fault_injection_and_spy() -> None:

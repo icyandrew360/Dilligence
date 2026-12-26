@@ -1,4 +1,4 @@
-"""Pydantic domain models for reference.issuer and reference.issuer_history."""
+"""Pydantic domain models and CIK normalization rules for issuers and issuer history."""
 
 from __future__ import annotations
 
@@ -20,6 +20,31 @@ from sw.security_master.domain.models.base import (
 )
 
 
+def _extract_cik_digits(raw: str) -> str | None:
+    """Return raw ASCII digit string (<=10 digits) after optional 'CIK' prefix, or None."""
+    cleaned = raw.strip()
+    if cleaned.upper().startswith("CIK"):
+        cleaned = cleaned[3:].strip()
+    if cleaned and cleaned.isascii() and cleaned.isdigit() and len(cleaned) <= 10:
+        return cleaned
+    return None
+
+
+def normalize_cik(value: str | int) -> str:
+    """Strictly normalize an SEC CIK (int or string) to a canonical 10-digit zero-padded string."""
+    if isinstance(value, bool):
+        raise TypeError(f"Invalid CIK value: {value!r}")
+    if isinstance(value, int):
+        if value < 0 or value > 9_999_999_999:
+            raise ValueError(f"CIK integer out of 10-digit range: {value}")
+        return f"{value:010d}"
+
+    digits = _extract_cik_digits(value)
+    if digits is None:
+        raise ValueError(f"Invalid SEC CIK: {value!r}")
+    return digits.zfill(10)
+
+
 def canonicalize_cik(cik: str) -> str:
     """Normalize numeric SEC CIKs (with optional 'CIK' prefix) to 10-digit zero-padded form.
 
@@ -28,10 +53,8 @@ def canonicalize_cik(cik: str) -> str:
     stripped = cik.strip()
     if not stripped:
         raise InvalidQueryError("cik must not be empty or whitespace")
-    digits = stripped
-    if digits.upper().startswith("CIK"):
-        digits = digits[3:].strip()
-    if digits and digits.isascii() and digits.isdigit() and len(digits) <= 10:
+    digits = _extract_cik_digits(stripped)
+    if digits is not None:
         return digits.zfill(10)
     return stripped
 
@@ -45,10 +68,8 @@ def cik_lookup_variants(cik: str) -> list[str]:
     stripped = cik.strip()
     if not stripped:
         raise InvalidQueryError("cik must not be empty or whitespace")
-    digits = stripped
-    if digits.upper().startswith("CIK"):
-        digits = digits[3:].strip()
-    if digits and digits.isascii() and digits.isdigit() and len(digits) <= 10:
+    digits = _extract_cik_digits(stripped)
+    if digits is not None:
         padded = digits.zfill(10)
         unpadded = digits.lstrip("0") or "0"
         variants: list[str] = []

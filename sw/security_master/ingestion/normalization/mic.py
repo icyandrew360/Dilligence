@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sw.security_master.domain.rankings import PRIMARY_MIC_RANK
+from sw.security_master.domain.policies.rankings import PRIMARY_MIC_RANK
 
 
 @dataclass(frozen=True)

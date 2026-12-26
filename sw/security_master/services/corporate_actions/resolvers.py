@@ -1,4 +1,4 @@
-"""Point-in-time target entity resolution and issuer advisory locking for corporate actions."""
+"""Point-in-time target entity resolution, causal entity resolution, and issuer locking."""
 
 from __future__ import annotations
 
@@ -9,48 +9,40 @@ from sw.security_master.domain.enums import InstrumentStatus, ListingStatus
 from sw.security_master.domain.exceptions import (
     AmbiguousResolutionError,
     EntityNotFoundError,
+    SecurityMasterError,
 )
 from sw.security_master.domain.models.base import normalize_code
 from sw.security_master.domain.models.corporate_action import (
+    AcquisitionEvent,
+    BankruptcyEvent,
+    ConversionEvent,
+    CorporateActionEventInput,
+    DelistingEvent,
+    ExchangeTransferEvent,
+    IdentifierChangeEvent,
     InstrumentRef,
     IssuerRef,
+    IssuerRenameEvent,
     ListingRef,
+    MergerEvent,
+    PrimaryUpdateEvent,
+    SpinoffEvent,
+    StatusUpdateEvent,
+    TickerChangeEvent,
 )
 from sw.security_master.domain.models.instrument import Instrument
-from sw.security_master.domain.models.issuer import Issuer, canonicalize_cik
+from sw.security_master.domain.models.issuer import Issuer
 from sw.security_master.domain.models.listing import Listing
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.locks import lock_issuers_and_ciks
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 
 async def lock_issuers(
     uow: SecurityMasterUnitOfWork,
     issuer_ids: set[UUID],
 ) -> None:
-    """Acquire deterministic transaction-scoped advisory locks across issuers and Story 5 CIKs.
-
-    Locking all known historical CIKs (canonicalized to 10-digit zero-padded form) ensures
-    serialization with Story 5's ``sec_edgar:cik:<cik>`` lock even when ``issuer_history`` has
-    been closed or stored unpadded.
-    """
-    if not issuer_ids:
-        return
-    sorted_ids = sorted(issuer_ids, key=str)
-    lock_keys: list[str] = [f"lifecycle:issuer:{iid}" for iid in sorted_ids]
-
-    ciks: set[str] = set()
-    for iid in sorted_ids:
-        history_rows = await uow.issuers.list_issuer_history(iid)
-        for row in history_rows:
-            if row.cik:
-                ciks.add(canonicalize_cik(row.cik))
-    lock_keys.extend(f"sec_edgar:cik:{cik}" for cik in sorted(ciks))
-
-    async with uow.connection.cursor() as cur:
-        for key in sorted(lock_keys):
-            await cur.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                (key,),
-            )
+    """Acquire deterministic transaction-scoped advisory locks across issuers and their CIKs."""
+    await lock_issuers_and_ciks(uow, issuer_ids)
 
 
 async def resolve_issuer(
@@ -110,13 +102,15 @@ async def resolve_instrument(
         return inst
 
     lookup_date = effective_date - timedelta(days=1)
-    probe_dates = (effective_date, lookup_date) if prefer_effective_date else (lookup_date, effective_date)
+    probe_dates = (
+        (effective_date, lookup_date) if prefer_effective_date else (lookup_date, effective_date)
+    )
 
     if ref.identifier_type is not None and ref.identifier_value is not None:
         rows = []
         used_date = probe_dates[0]
         for probe in probe_dates:
-            rows = await uow.identifiers.resolve_instrument_by_identifier(
+            rows = await uow.security_identifiers.resolve_instrument_by_identifier(
                 ref.identifier_type,
                 ref.identifier_value,
                 as_of=probe,
@@ -195,7 +189,9 @@ async def resolve_listing(
         return lst
 
     lookup_date = effective_date - timedelta(days=1)
-    probe_dates = (effective_date, lookup_date) if prefer_effective_date else (lookup_date, effective_date)
+    probe_dates = (
+        (effective_date, lookup_date) if prefer_effective_date else (lookup_date, effective_date)
+    )
 
     if ref.exchange is not None and ref.ticker is not None:
         listings: list[Listing] = []
@@ -237,7 +233,7 @@ async def resolve_listing(
         ident_rows = []
         used_date = probe_dates[0]
         for probe in probe_dates:
-            ident_rows = await uow.identifiers.resolve_listing_by_identifier(
+            ident_rows = await uow.listing_identifiers.resolve_listing_by_identifier(
                 ref.identifier_type,
                 ref.identifier_value,
                 as_of=probe,
@@ -288,3 +284,86 @@ async def resolve_listing(
         matches=active_venue or venue_listings,
     )
 
+
+async def resolve_entity_causal_keys(
+    uow: SecurityMasterUnitOfWork,
+    event: CorporateActionEventInput,
+) -> set[str]:
+    """Best-effort read-only resolution of canonical entity UUID keys to catch aliased targets."""
+    resolved: set[str] = set()
+
+    async def _add_listing(ref: ListingRef) -> None:
+        try:
+            lst = await resolve_listing(uow, ref, event.effective_date)
+            resolved.add(f"listing:id:{lst.listing_id}")
+            resolved.add(f"instrument:id:{lst.instrument_id}")
+            return
+        except SecurityMasterError:
+            pass
+        if ref.exchange is not None and ref.ticker is not None:
+            rows = await uow.listings.resolve_by_ticker(ref.ticker, exchange=ref.exchange)
+            ids = list(dict.fromkeys(r.listing_id for r in rows))
+            if len(ids) == 1:
+                lst = await uow.listings.get_listing(ids[0])
+                if lst is not None:
+                    resolved.add(f"listing:id:{lst.listing_id}")
+                    resolved.add(f"instrument:id:{lst.instrument_id}")
+        elif ref.identifier_type is not None and ref.identifier_value is not None:
+            rows = await uow.listing_identifiers.resolve_listing_by_identifier(
+                ref.identifier_type, ref.identifier_value
+            )
+            ids = list(dict.fromkeys(r.listing_id for r in rows))
+            if len(ids) == 1:
+                lst = await uow.listings.get_listing(ids[0])
+                if lst is not None:
+                    resolved.add(f"listing:id:{lst.listing_id}")
+                    resolved.add(f"instrument:id:{lst.instrument_id}")
+
+    async def _add_instrument(ref: InstrumentRef) -> None:
+        try:
+            inst = await resolve_instrument(uow, ref, event.effective_date)
+            resolved.add(f"instrument:id:{inst.instrument_id}")
+            return
+        except SecurityMasterError:
+            pass
+        if ref.identifier_type is not None and ref.identifier_value is not None:
+            rows = await uow.security_identifiers.resolve_instrument_by_identifier(
+                ref.identifier_type, ref.identifier_value
+            )
+            ids = list(dict.fromkeys(r.instrument_id for r in rows))
+            if len(ids) == 1:
+                resolved.add(f"instrument:id:{ids[0]}")
+
+    async def _add_issuer(ref: IssuerRef) -> None:
+        try:
+            iss = await resolve_issuer(uow, ref, event.effective_date)
+            resolved.add(f"issuer:id:{iss.issuer_id}")
+        except SecurityMasterError:
+            pass
+
+    if isinstance(event, (TickerChangeEvent, ExchangeTransferEvent)):
+        await _add_listing(event.listing)
+    elif isinstance(event, (IdentifierChangeEvent, DelistingEvent, PrimaryUpdateEvent)):
+        if event.listing is not None:
+            await _add_listing(event.listing)
+        if event.instrument is not None:
+            await _add_instrument(event.instrument)
+    elif isinstance(event, (MergerEvent, AcquisitionEvent, BankruptcyEvent, ConversionEvent)):
+        await _add_instrument(event.predecessor)
+        if event.successor is not None:
+            await _add_instrument(event.successor)
+    elif isinstance(event, SpinoffEvent):
+        await _add_instrument(event.parent)
+        if event.child is not None:
+            await _add_instrument(event.child)
+    elif isinstance(event, IssuerRenameEvent):
+        await _add_issuer(event.issuer)
+    elif isinstance(event, StatusUpdateEvent):
+        if event.issuer is not None:
+            await _add_issuer(event.issuer)
+        if event.instrument is not None:
+            await _add_instrument(event.instrument)
+        if event.listing is not None:
+            await _add_listing(event.listing)
+
+    return resolved

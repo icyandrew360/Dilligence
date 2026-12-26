@@ -19,7 +19,7 @@ from sw.security_master.domain.models import (
     InstrumentLineageCreate,
     InstrumentLineageUpdate,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 
 async def test_lineage_crud_and_single_hop_queries(uow: SecurityMasterUnitOfWork) -> None:

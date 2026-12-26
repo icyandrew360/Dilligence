@@ -46,8 +46,11 @@ from sw.security_master.domain.models.lineage import (
     InstrumentLineageCreate,
 )
 from sw.security_master.domain.models.listing import Listing, ListingCreate
-from sw.security_master.domain.rankings import PRIMARY_MIC_RANK, SECURITY_TYPE_PRIMARY_RANK
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.domain.policies.rankings import (
+    PRIMARY_MIC_RANK,
+    SECURITY_TYPE_PRIMARY_RANK,
+)
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services.corporate_actions.resolvers import (
     resolve_instrument,
     resolve_issuer,
@@ -107,7 +110,7 @@ async def terminate_instrument_and_cascade_issuer(
     fresh_inst = await uow.instruments.get_instrument(inst.instrument_id)
     assert fresh_inst is not None
 
-    closed_rows = await uow.identifiers.close_all_active_security_identifiers(
+    closed_rows = await uow.security_identifiers.close_all_active_security_identifiers(
         fresh_inst.instrument_id, effective_date
     )
     if closed_rows:
@@ -308,7 +311,7 @@ async def bootstrap_successor(
         instrument = await uow.instruments.get_by_share_class_figi(spec.share_class_figi)
     if instrument is None:
         for id_spec in spec.security_identifiers:
-            rows = await uow.identifiers.resolve_instrument_by_identifier(
+            rows = await uow.security_identifiers.resolve_instrument_by_identifier(
                 id_spec.identifier_type,
                 id_spec.identifier_value,
                 as_of=effective_date,
@@ -339,7 +342,7 @@ async def bootstrap_successor(
         )
 
     for id_spec in spec.security_identifiers:
-        existing_ids = await uow.identifiers.list_security_identifiers(
+        existing_ids = await uow.security_identifiers.list_security_identifiers(
             instrument.instrument_id,
             identifier_type=id_spec.identifier_type,
         )
@@ -347,7 +350,7 @@ async def bootstrap_successor(
             r.identifier_value == id_spec.identifier_value and r.valid_to is None
             for r in existing_ids
         ):
-            await uow.identifiers.add_security_identifier(
+            await uow.security_identifiers.add_security_identifier(
                 SecurityIdentifierCreate(
                     instrument_id=instrument.instrument_id,
                     identifier_type=id_spec.identifier_type,
@@ -395,7 +398,7 @@ async def bootstrap_successor(
             matched_lst = created_lst
 
         for li_spec in lst_spec.identifiers:
-            existing_li = await uow.identifiers.list_listing_identifiers(
+            existing_li = await uow.listing_identifiers.list_listing_identifiers(
                 matched_lst.listing_id,
                 identifier_type=li_spec.identifier_type,
             )
@@ -403,7 +406,7 @@ async def bootstrap_successor(
                 r.identifier_value == li_spec.identifier_value and r.valid_to is None
                 for r in existing_li
             ):
-                await uow.identifiers.add_listing_identifier(
+                await uow.listing_identifiers.add_listing_identifier(
                     ListingIdentifierCreate(
                         listing_id=matched_lst.listing_id,
                         identifier_type=li_spec.identifier_type,

@@ -13,7 +13,7 @@ from sw.core.database import PostgresClient, get_postgres
 from sw.security_master.domain.enums import SecurityType, UniverseGrain
 from sw.security_master.domain.exceptions import InvalidQueryError
 from sw.security_master.domain.models.base import UpperCodeStr
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services import (
     CorporateActionReplayRunner,
     LineageService,

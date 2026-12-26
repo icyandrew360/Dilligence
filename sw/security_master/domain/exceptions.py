@@ -1,12 +1,9 @@
-"""Domain exception hierarchy and PostgreSQL error translator."""
+"""Pure Security Master domain exception hierarchy (driver-agnostic)."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Sequence
 from typing import Any
-
-from psycopg import errors as pg_errors
 
 
 class SecurityMasterError(Exception):
@@ -37,7 +34,7 @@ class DuplicateEntityError(SecurityMasterError):
 
 
 class TemporalOverlapError(SecurityMasterError):
-    """Raised when a temporal interval violates a PostgreSQL EXCLUDE USING gist constraint."""
+    """Raised when a temporal interval violates a non-overlapping temporal exclusion invariant."""
 
 
 class TemporalValidationError(SecurityMasterError):
@@ -45,7 +42,7 @@ class TemporalValidationError(SecurityMasterError):
 
 
 class DomainConstraintError(SecurityMasterError):
-    """Raised when a PostgreSQL CHECK constraint is violated."""
+    """Raised when a domain check constraint or business invariant is violated."""
 
 
 class InvalidQueryError(SecurityMasterError, ValueError):
@@ -66,34 +63,3 @@ class AmbiguousResolutionError(SecurityMasterError):
         super().__init__(message, error_code=error_code)
         self.matches: tuple[Any, ...] = tuple(matches)
         self.item_index: int | None = item_index
-
-
-@asynccontextmanager
-async def translate_pg_errors() -> AsyncIterator[None]:
-    """Translate psycopg database errors into semantic Security Master domain exceptions."""
-    try:
-        yield
-    except pg_errors.ExclusionViolation as exc:
-        constraint = exc.diag.constraint_name
-        raise TemporalOverlapError(
-            f"Temporal interval overlaps an existing record (constraint={constraint})",
-            constraint_name=constraint,
-        ) from exc
-    except pg_errors.UniqueViolation as exc:
-        constraint = exc.diag.constraint_name
-        raise DuplicateEntityError(
-            f"Unique constraint violated (constraint={constraint})",
-            constraint_name=constraint,
-        ) from exc
-    except pg_errors.ForeignKeyViolation as exc:
-        constraint = exc.diag.constraint_name
-        raise ForeignKeyViolationError(
-            f"Foreign key constraint violated (constraint={constraint})",
-            constraint_name=constraint,
-        ) from exc
-    except pg_errors.CheckViolation as exc:
-        constraint = exc.diag.constraint_name
-        raise DomainConstraintError(
-            f"Domain check constraint violated (constraint={constraint})",
-            constraint_name=constraint,
-        ) from exc

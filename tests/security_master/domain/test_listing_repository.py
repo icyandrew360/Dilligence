@@ -26,7 +26,7 @@ from sw.security_master.domain.models import (
     ListingTickerTransition,
     ListingUpdate,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 
 async def _create_instrument(uow: SecurityMasterUnitOfWork) -> UUID:
@@ -209,7 +209,7 @@ async def test_primary_listing_swap_and_delist_closes_temporal_children(
             listed_date=date(2018, 1, 1),
         )
     )
-    await uow.identifiers.add_listing_identifier(
+    await uow.listing_identifiers.add_listing_identifier(
         ListingIdentifierCreate(
             listing_id=listing_a.listing_id,
             identifier_type=ListingIdentifierType.SEDOL,
@@ -246,7 +246,7 @@ async def test_primary_listing_swap_and_delist_closes_temporal_children(
     tickers = await uow.listings.list_tickers(listing_a.listing_id)
     assert len(tickers) == 1 and tickers[0].valid_to == date(2024, 6, 1)
 
-    idents = await uow.identifiers.list_listing_identifiers(listing_a.listing_id)
+    idents = await uow.listing_identifiers.list_listing_identifiers(listing_a.listing_id)
     assert len(idents) == 1 and idents[0].valid_to == date(2024, 6, 1)
 
 

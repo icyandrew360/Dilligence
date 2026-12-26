@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from sw.core.ingestion.models import QuarantineEvent
+from sw.core.audit.models import QuarantineEvent
 from sw.security_master.domain.enums import SecurityType
 from sw.security_master.ingestion.config import DEFAULT_CORE_FILING_TYPES
 from sw.security_master.ingestion.models import SecTickerEntry

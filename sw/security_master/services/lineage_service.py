@@ -15,8 +15,8 @@ from sw.security_master.domain.enums import LineageDirection, LineageEventType
 from sw.security_master.domain.exceptions import EntityNotFoundError, InvalidQueryError
 from sw.security_master.domain.models.instrument import Instrument
 from sw.security_master.domain.models.lineage import InstrumentLineage, LineageTraversalStep
-from sw.security_master.domain.repositories.instrument import InstrumentRepository
-from sw.security_master.domain.repositories.lineage import LineageRepository
+from sw.security_master.persistence.repositories.instrument import InstrumentRepository
+from sw.security_master.persistence.repositories.lineage import LineageRepository
 from sw.security_master.services._base import BaseReadService
 from sw.security_master.services.models import (
     EffectiveInstrumentOutcome,

@@ -40,15 +40,34 @@ def _collect_violations(package_dir: Path, forbidden_prefixes: tuple[str, ...]) 
 def test_core_has_no_domain_or_api_dependencies() -> None:
     violations = _collect_violations(
         SW_ROOT / "core",
-        ("sw.security_master", "sw.api"),
+        ("sw.security_master", "sw.api", "fastapi", "starlette"),
     )
     assert violations == []
 
 
-def test_security_master_domain_does_not_depend_on_services_ingestion_or_api() -> None:
+def test_core_audit_does_not_depend_on_core_ingestion() -> None:
+    violations = _collect_violations(
+        SW_ROOT / "core" / "audit",
+        ("sw.core.ingestion", "aiohttp"),
+    )
+    assert violations == []
+
+
+def test_security_master_domain_is_pure() -> None:
+    """Domain layer must contain pure business vocabulary and policies (zero SQL/DB/HTTP)."""
     violations = _collect_violations(
         SW_ROOT / "security_master" / "domain",
         (
+            "psycopg",
+            "psycopg_pool",
+            "clickhouse_connect",
+            "aiohttp",
+            "fastapi",
+            "starlette",
+            "sw.core.database",
+            "sw.core.audit",
+            "sw.core.ingestion",
+            "sw.security_master.persistence",
             "sw.security_master.services",
             "sw.security_master.ingestion",
             "sw.api",
@@ -57,31 +76,52 @@ def test_security_master_domain_does_not_depend_on_services_ingestion_or_api() -
     assert violations == []
 
 
+def test_security_master_persistence_does_not_depend_on_higher_layers() -> None:
+    violations = _collect_violations(
+        SW_ROOT / "security_master" / "persistence",
+        (
+            "sw.security_master.services",
+            "sw.security_master.ingestion",
+            "sw.api",
+            "aiohttp",
+            "fastapi",
+            "starlette",
+        ),
+    )
+    assert violations == []
+
+
 def test_security_master_services_do_not_depend_on_ingestion_or_api() -> None:
     violations = _collect_violations(
         SW_ROOT / "security_master" / "services",
-        ("sw.security_master.ingestion", "sw.api"),
+        (
+            "sw.core.ingestion",
+            "sw.security_master.ingestion",
+            "sw.api",
+            "aiohttp",
+            "fastapi",
+            "starlette",
+        ),
     )
     assert violations == []
 
 
-def test_api_does_not_depend_on_security_master_ingestion() -> None:
+def test_api_does_not_depend_on_psycopg_or_ingestion() -> None:
     violations = _collect_violations(
         SW_ROOT / "api",
-        ("sw.security_master.ingestion",),
+        (
+            "psycopg",
+            "psycopg_pool",
+            "sw.core.ingestion",
+            "sw.security_master.ingestion",
+        ),
     )
     assert violations == []
 
 
-def test_production_code_does_not_import_acceptance_packages() -> None:
-    violations: list[str] = []
-    for py_file in sorted(SW_ROOT.rglob("*.py")):
-        rel_parts = py_file.relative_to(SW_ROOT).parts
-        if "acceptance" in rel_parts:
-            continue
-        rel = py_file.relative_to(PROJECT_ROOT).as_posix()
-        for mod in sorted(_imported_modules(py_file)):
-            parts = mod.split(".")
-            if "acceptance" in parts and parts[0] == "sw":
-                violations.append(f"{rel} imports acceptance module {mod!r}")
+def test_production_code_does_not_import_tests_or_pytest() -> None:
+    violations = _collect_violations(
+        SW_ROOT,
+        ("tests", "pytest", "pytest_asyncio"),
+    )
     assert violations == []

@@ -22,7 +22,7 @@ from sw.api.dependencies import (
 )
 from sw.api.main import create_app
 from sw.core.config import Settings
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services import LineageService, ResolutionService, UniverseService
 
 

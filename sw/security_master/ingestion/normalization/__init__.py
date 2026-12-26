@@ -1,12 +1,12 @@
 """Normalization helpers for SEC EDGAR and OpenFIGI reference data."""
 
+from sw.security_master.domain.models.issuer import normalize_cik
 from sw.security_master.ingestion.normalization.assembler import (
     build_normalized_instruments,
     compute_issuer_input_fingerprint,
     extract_fallback_ticker_entries_from_submissions,
     resolve_effective_ticker_entries,
 )
-from sw.security_master.ingestion.normalization.cik import normalize_cik
 from sw.security_master.ingestion.normalization.country import normalize_sec_country
 from sw.security_master.ingestion.normalization.mic import (
     PRIMARY_MIC_RANK,

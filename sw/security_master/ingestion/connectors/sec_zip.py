@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from sw.security_master.ingestion.normalization.cik import normalize_cik
+from sw.security_master.domain.models.issuer import normalize_cik
 
 _SUBMISSIONS_MEMBER_RE = re.compile(
     r"^(?:.*/)?CIK(\d{10})(?:-submissions-(\d+))?\.json$",

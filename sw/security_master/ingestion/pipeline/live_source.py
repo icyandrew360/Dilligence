@@ -10,11 +10,14 @@ from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from uuid import UUID
 
+from sw.core.audit.enums import IngestionMode, QuarantineSeverity, QuarantineStage
+from sw.core.audit.models import QuarantineEvent
 from sw.core.database.postgres import PostgresClient
-from sw.core.ingestion.enums import IngestionMode, QuarantineSeverity, QuarantineStage
-from sw.core.ingestion.models import QuarantineEvent
-from sw.core.ingestion.persistence.artifact_repo import RawArtifactRepository
-from sw.core.ingestion.raw_store import RawArtifactStore, archive_raw_payload
+from sw.core.ingestion.raw_store import (
+    RawArtifactRepository,
+    RawArtifactStore,
+    archive_raw_payload,
+)
 from sw.security_master.ingestion.config import IngestionSettings
 from sw.security_master.ingestion.connectors.sec_edgar import SecEdgarConnector
 from sw.security_master.ingestion.connectors.sec_zip import iter_submissions_zip_grouped

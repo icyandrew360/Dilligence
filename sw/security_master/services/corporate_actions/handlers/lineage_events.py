@@ -28,7 +28,7 @@ from sw.security_master.domain.models.corporate_action import (
     SuccessorEntitySpec,
 )
 from sw.security_master.domain.models.instrument import Instrument
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services.corporate_actions.lifecycle import (
     append_lineage_edge_idempotent,
     bootstrap_successor,

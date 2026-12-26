@@ -15,8 +15,8 @@ from sw.core.ingestion.http import (
     RetryableHttpError,
     parse_retry_after,
 )
+from sw.security_master.domain.models.issuer import normalize_cik
 from sw.security_master.ingestion.config import IngestionSettings
-from sw.security_master.ingestion.normalization.cik import normalize_cik
 
 
 class SecEdgarConnector(BaseHttpConnector):

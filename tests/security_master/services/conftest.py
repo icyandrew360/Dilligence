@@ -10,7 +10,7 @@ from psycopg import AsyncConnection
 
 from sw.core.config import Settings
 from sw.core.database.postgres import PostgresClient
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services import LineageService, ResolutionService, UniverseService
 
 

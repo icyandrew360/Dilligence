@@ -23,7 +23,7 @@ from sw.security_master.domain.models import (
     SecurityIdentifierCreate,
     SecurityIdentifierTransition,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 
 async def test_security_identifier_cusip_rollover_noop_and_overlap_rollback(
@@ -37,7 +37,7 @@ async def test_security_identifier_cusip_rollover_noop_and_overlap_rollback(
         InstrumentCreate(issuer_id=issuer.issuer_id, security_type=SecurityType.PREFERRED_STOCK)
     )
 
-    initial = await uow.identifiers.add_security_identifier(
+    initial = await uow.security_identifiers.add_security_identifier(
         SecurityIdentifierCreate(
             instrument_id=inst_a.instrument_id,
             identifier_type=SecurityIdentifierType.CUSIP,
@@ -45,7 +45,7 @@ async def test_security_identifier_cusip_rollover_noop_and_overlap_rollback(
             valid_from=date(2010, 1, 1),
         )
     )
-    await uow.identifiers.add_security_identifier(
+    await uow.security_identifiers.add_security_identifier(
         SecurityIdentifierCreate(
             instrument_id=inst_b.instrument_id,
             identifier_type=SecurityIdentifierType.CUSIP,
@@ -55,7 +55,7 @@ async def test_security_identifier_cusip_rollover_noop_and_overlap_rollback(
     )
 
     # Rollover CUSIP on inst_a
-    res = await uow.identifiers.transition_security_identifier(
+    res = await uow.security_identifiers.transition_security_identifier(
         inst_a.instrument_id,
         SecurityIdentifierTransition(
             identifier_type=SecurityIdentifierType.CUSIP,
@@ -70,7 +70,7 @@ async def test_security_identifier_cusip_rollover_noop_and_overlap_rollback(
     assert res.opened.identifier_value == "30303M102"
 
     # Idempotent no-op with lowercase value & same effective_date
-    noop = await uow.identifiers.transition_security_identifier(
+    noop = await uow.security_identifiers.transition_security_identifier(
         inst_a.instrument_id,
         SecurityIdentifierTransition(
             identifier_type=SecurityIdentifierType.CUSIP,
@@ -84,7 +84,7 @@ async def test_security_identifier_cusip_rollover_noop_and_overlap_rollback(
 
     # Overlap against inst_b's active CUSIP -> rolls back cleanly, leaving 30303M102 active
     with pytest.raises(TemporalOverlapError):
-        await uow.identifiers.transition_security_identifier(
+        await uow.security_identifiers.transition_security_identifier(
             inst_a.instrument_id,
             SecurityIdentifierTransition(
                 identifier_type=SecurityIdentifierType.CUSIP,
@@ -92,7 +92,7 @@ async def test_security_identifier_cusip_rollover_noop_and_overlap_rollback(
                 effective_date=date(2022, 1, 1),
             ),
         )
-    active_a = await uow.identifiers.list_security_identifiers(
+    active_a = await uow.security_identifiers.list_security_identifiers(
         inst_a.instrument_id,
         identifier_type=SecurityIdentifierType.CUSIP,
         as_of=date(2023, 1, 1),
@@ -100,7 +100,7 @@ async def test_security_identifier_cusip_rollover_noop_and_overlap_rollback(
     assert [r.identifier_value for r in active_a] == ["30303M102"]
 
     # Point-in-time resolution (case-insensitive)
-    resolved = await uow.identifiers.resolve_instrument_by_identifier(
+    resolved = await uow.security_identifiers.resolve_instrument_by_identifier(
         SecurityIdentifierType.CUSIP,
         "30303m102",
         as_of=date(2020, 1, 1),
@@ -116,7 +116,7 @@ async def test_security_identifier_multi_active_figi_composite_targeting(
         InstrumentCreate(issuer_id=issuer.issuer_id, security_type=SecurityType.COMMON_STOCK)
     )
 
-    comp_us = await uow.identifiers.add_security_identifier(
+    comp_us = await uow.security_identifiers.add_security_identifier(
         SecurityIdentifierCreate(
             instrument_id=inst.instrument_id,
             identifier_type=SecurityIdentifierType.FIGI_COMPOSITE,
@@ -124,7 +124,7 @@ async def test_security_identifier_multi_active_figi_composite_targeting(
             valid_from=date(2015, 1, 1),
         )
     )
-    comp_eu = await uow.identifiers.add_security_identifier(
+    comp_eu = await uow.security_identifiers.add_security_identifier(
         SecurityIdentifierCreate(
             instrument_id=inst.instrument_id,
             identifier_type=SecurityIdentifierType.FIGI_COMPOSITE,
@@ -135,7 +135,7 @@ async def test_security_identifier_multi_active_figi_composite_targeting(
 
     # Ambiguous rollover without previous_value / previous_identifier_id must fail
     with pytest.raises(TemporalValidationError):
-        await uow.identifiers.transition_security_identifier(
+        await uow.security_identifiers.transition_security_identifier(
             inst.instrument_id,
             SecurityIdentifierTransition(
                 identifier_type=SecurityIdentifierType.FIGI_COMPOSITE,
@@ -145,7 +145,7 @@ async def test_security_identifier_multi_active_figi_composite_targeting(
         )
 
     # Targeted rollover by previous_value closes ONLY comp_us and leaves comp_eu active
-    res = await uow.identifiers.transition_security_identifier(
+    res = await uow.security_identifiers.transition_security_identifier(
         inst.instrument_id,
         SecurityIdentifierTransition(
             identifier_type=SecurityIdentifierType.FIGI_COMPOSITE,
@@ -160,7 +160,7 @@ async def test_security_identifier_multi_active_figi_composite_targeting(
     assert res.closed.valid_to == date(2022, 1, 1)
     assert res.opened.identifier_value == "BBG000NEW001"
 
-    active_after = await uow.identifiers.list_security_identifiers(
+    active_after = await uow.security_identifiers.list_security_identifiers(
         inst.instrument_id,
         identifier_type=SecurityIdentifierType.FIGI_COMPOSITE,
         as_of=date(2023, 1, 1),
@@ -168,7 +168,7 @@ async def test_security_identifier_multi_active_figi_composite_targeting(
     assert {r.identifier_value for r in active_after} == {"BBG000NEW001", comp_eu.identifier_value}
 
     # Idempotent no-op for an already active composite
-    noop = await uow.identifiers.transition_security_identifier(
+    noop = await uow.security_identifiers.transition_security_identifier(
         inst.instrument_id,
         SecurityIdentifierTransition(
             identifier_type=SecurityIdentifierType.FIGI_COMPOSITE,
@@ -180,7 +180,7 @@ async def test_security_identifier_multi_active_figi_composite_targeting(
     assert noop.opened == res.opened
 
     # Closing specific composite by PK
-    closed_eu = await uow.identifiers.close_security_identifier(
+    closed_eu = await uow.security_identifiers.close_security_identifier(
         comp_eu.identifier_id, date(2024, 1, 1)
     )
     assert closed_eu.valid_to == date(2024, 1, 1)
@@ -197,7 +197,7 @@ async def test_listing_identifier_rollover_noop_and_close(
         ListingCreate(instrument_id=inst.instrument_id, exchange="XNAS", currency="USD")
     )
 
-    initial = await uow.identifiers.add_listing_identifier(
+    initial = await uow.listing_identifiers.add_listing_identifier(
         ListingIdentifierCreate(
             listing_id=listing.listing_id,
             identifier_type=ListingIdentifierType.RIC,
@@ -207,7 +207,7 @@ async def test_listing_identifier_rollover_noop_and_close(
     )
     assert initial.identifier_value == "FB.O"
 
-    res = await uow.identifiers.transition_listing_identifier(
+    res = await uow.listing_identifiers.transition_listing_identifier(
         listing.listing_id,
         ListingIdentifierTransition(
             identifier_type=ListingIdentifierType.RIC,
@@ -219,7 +219,7 @@ async def test_listing_identifier_rollover_noop_and_close(
     assert res.closed is not None and res.closed.valid_to == date(2022, 6, 9)
     assert res.opened.identifier_value == "META.O"
 
-    noop = await uow.identifiers.transition_listing_identifier(
+    noop = await uow.listing_identifiers.transition_listing_identifier(
         listing.listing_id,
         ListingIdentifierTransition(
             identifier_type=ListingIdentifierType.RIC,
@@ -230,14 +230,14 @@ async def test_listing_identifier_rollover_noop_and_close(
     assert noop.changed is False
     assert noop.opened == res.opened
 
-    resolved = await uow.identifiers.resolve_listing_by_identifier(
+    resolved = await uow.listing_identifiers.resolve_listing_by_identifier(
         ListingIdentifierType.RIC,
         "meta.o",
         as_of=date(2022, 6, 9),
     )
     assert [r.listing_id for r in resolved] == [listing.listing_id]
 
-    closed = await uow.identifiers.close_active_listing_identifier(
+    closed = await uow.listing_identifiers.close_active_listing_identifier(
         listing.listing_id,
         ListingIdentifierType.RIC,
         date(2025, 1, 1),

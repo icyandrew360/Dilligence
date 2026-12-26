@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from sw.core.audit.schema import INGESTION_DDL_PATH
 from sw.core.config import DEFAULT_ENV_FILE, PROJECT_ROOT
 from sw.core.hashing import canonical_json_sha256
 from sw.core.ingestion.http import (
@@ -15,7 +16,6 @@ from sw.core.ingestion.http import (
     parse_retry_after,
     retry_with_backoff,
 )
-from sw.core.ingestion.persistence.schema import INGESTION_DDL_PATH
 from sw.core.ingestion.raw_store.local import LocalRawArtifactStore
 from sw.security_master.ingestion.persistence.schema import CORPORATE_ACTIONS_DDL_PATH
 

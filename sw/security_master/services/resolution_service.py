@@ -16,16 +16,14 @@ from sw.security_master.domain.enums import (
     ResolutionIdentifierType,
     SecurityIdentifierType,
 )
-from sw.security_master.domain.exceptions import (
-    AmbiguousResolutionError,
-    translate_pg_errors,
-)
+from sw.security_master.domain.exceptions import AmbiguousResolutionError
 from sw.security_master.domain.models.base import (
     DomainModel,
     normalize_code,
 )
 from sw.security_master.domain.models.issuer import cik_lookup_variants
-from sw.security_master.domain.repositories.instrument import InstrumentRepository
+from sw.security_master.persistence.errors import translate_pg_errors
+from sw.security_master.persistence.repositories.instrument import InstrumentRepository
 from sw.security_master.services._base import BaseReadService
 from sw.security_master.services.models import (
     IdentifierLookupKey,

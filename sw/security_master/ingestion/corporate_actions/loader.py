@@ -10,8 +10,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from sw.core.ingestion.enums import QuarantineSeverity, QuarantineStage
-from sw.core.ingestion.models import QuarantineEvent
+from sw.core.audit.enums import QuarantineSeverity, QuarantineStage
+from sw.core.audit.models import QuarantineEvent
 from sw.security_master.domain.models.corporate_action import (
     CORPORATE_ACTION_EVENT_ADAPTER,
     CorporateActionEventInput,

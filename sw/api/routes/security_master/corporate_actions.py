@@ -13,19 +13,18 @@ from sw.api.schemas.security_master.corporate_actions import (
     CorporateActionApplyRequest,
     CorporateActionReplayRequest,
 )
-from sw.core.ingestion.enums import IngestionMode, IngestionScope
+from sw.core.audit.enums import IngestionMode, IngestionScope
 from sw.security_master.domain.enums import (
     AffectedEntityType,
     CorporateActionStatus,
     CorporateActionType,
 )
 from sw.security_master.domain.exceptions import EntityNotFoundError
-from sw.security_master.domain.models.corporate_action import CorporateActionOutcome
-from sw.security_master.services import (
+from sw.security_master.domain.models.corporate_action import (
     CorporateActionLedgerRecord,
-    CorporateActionLedgerRepository,
-    CorporateActionReplaySummary,
+    CorporateActionOutcome,
 )
+from sw.security_master.services import CorporateActionReplaySummary
 
 router = APIRouter(prefix="/corporate-actions", tags=["corporate-actions"])
 
@@ -77,7 +76,7 @@ async def list_corporate_action_events(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[CorporateActionLedgerRecord]:
     """List corporate action ledger events with optional entity, date, and status filters."""
-    return await CorporateActionLedgerRepository(uow.connection).list_events(
+    return await uow.corporate_actions.list_events(
         source=source,
         status=status,
         action_type=action_type,
@@ -97,7 +96,7 @@ async def get_corporate_action_event(
     uow: ReadUoWDep,
 ) -> CorporateActionLedgerRecord:
     """Retrieve one corporate action ledger event and its affected entities."""
-    record = await CorporateActionLedgerRepository(uow.connection).get_event(event_id)
+    record = await uow.corporate_actions.get_event(event_id)
     if record is None:
         raise EntityNotFoundError(f"CorporateActionEvent {event_id} not found")
     return record

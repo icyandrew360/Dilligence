@@ -1,6 +1,6 @@
-"""Security Master feature package (domain layer, PIT services, and ingestion pipelines)."""
+"""Security Master feature package (domain, persistence, services, and ingestion)."""
 
-from sw.security_master.domain import SecurityMasterUnitOfWork
+from sw.security_master.persistence import SecurityMasterUnitOfWork
 from sw.security_master.services import LineageService, ResolutionService, UniverseService
 
 __all__ = [

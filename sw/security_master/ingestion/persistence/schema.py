@@ -7,8 +7,8 @@ from typing import Any
 
 from psycopg import AsyncConnection
 
+from sw.core.audit.schema import ensure_ingestion_schema
 from sw.core.config import PROJECT_ROOT
-from sw.core.ingestion.persistence.schema import ensure_ingestion_schema
 
 CORPORATE_ACTIONS_DDL_PATH: Path = (
     PROJECT_ROOT / "infra" / "postgres" / "init" / "004_corporate_actions.sql"

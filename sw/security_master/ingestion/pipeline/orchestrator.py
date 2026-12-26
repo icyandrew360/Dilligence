@@ -11,23 +11,22 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sw.core.database.postgres import PostgresClient
-from sw.core.ingestion.enums import (
+from sw.core.audit.enums import (
     IngestionMode,
     IngestionScope,
     QuarantineSeverity,
     QuarantineStage,
     RunStatus,
 )
-from sw.core.ingestion.models import QuarantineEvent
-from sw.core.ingestion.persistence.records import IngestionRunRecord
-from sw.core.ingestion.persistence.run_repo import IngestionRunRepository
+from sw.core.audit.models import IngestionRunRecord, QuarantineEvent
+from sw.core.audit.run_repo import RunAuditRepository
+from sw.core.database.postgres import PostgresClient
 from sw.core.ingestion.raw_store import (
     LocalRawArtifactStore,
     RawArtifactStore,
     archive_raw_payload,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.domain.models.issuer import normalize_cik
 from sw.security_master.ingestion.config import DEFAULT_CORE_FILING_TYPES, IngestionSettings
 from sw.security_master.ingestion.connectors.openfigi import OpenFigiConnector
 from sw.security_master.ingestion.connectors.sec_edgar import SecEdgarConnector
@@ -39,7 +38,6 @@ from sw.security_master.ingestion.normalization.assembler import (
     extract_fallback_ticker_entries_from_submissions,
     resolve_effective_ticker_entries,
 )
-from sw.security_master.ingestion.normalization.cik import normalize_cik
 from sw.security_master.ingestion.normalization.openfigi_matcher import (
     OpenFigiLookupKey,
     OpenFigiLookupResult,
@@ -60,6 +58,7 @@ from sw.security_master.ingestion.pipeline.replay_source import (
     load_replay_ticker_entries,
     resolve_openfigi_from_cache_only,
 )
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 logger = logging.getLogger(__name__)
 
@@ -129,7 +128,7 @@ class ReferenceIngestionOrchestrator:
         for ev in events:
             metrics.record_quarantine(ev.severity)
         async with self._postgres.connection() as conn, conn.transaction():
-            await IngestionRunRepository(conn).insert_quarantine_records(run_id, events)
+            await RunAuditRepository(conn).insert_quarantine_records(run_id, events)
 
     async def _resolve_openfigi_for_entries(
         self,
@@ -409,7 +408,7 @@ class ReferenceIngestionOrchestrator:
             else RunStatus.SUCCEEDED
         )
         async with self._postgres.connection() as conn, conn.transaction():
-            return await IngestionRunRepository(conn).finish_run(
+            return await RunAuditRepository(conn).finish_run(
                 run_id,
                 status=final_status,
                 metrics=metrics,
@@ -423,7 +422,7 @@ class ReferenceIngestionOrchestrator:
         exc: Exception,
     ) -> IngestionRunRecord:
         async with self._postgres.connection() as conn, conn.transaction():
-            return await IngestionRunRepository(conn).finish_run(
+            return await RunAuditRepository(conn).finish_run(
                 run_id,
                 status=RunStatus.FAILED,
                 metrics=metrics,
@@ -488,7 +487,7 @@ class ReferenceIngestionOrchestrator:
     ) -> IngestionRunRecord:
         """Execute full pipeline over pre-fetched/archived IssuerRawBundle payloads."""
         async with self._postgres.connection() as conn, conn.transaction():
-            run = await IngestionRunRepository(conn).create_run(
+            run = await RunAuditRepository(conn).create_run(
                 pipeline_name=self.PIPELINE_NAME,
                 mode=mode,
                 scope=scope,
@@ -553,7 +552,7 @@ class ReferenceIngestionOrchestrator:
         # Create the audit run record BEFORE any external network fetch so pre-run failures
         # are captured as FAILED in ingestion.ingestion_run.
         async with self._postgres.connection() as conn, conn.transaction():
-            run = await IngestionRunRepository(conn).create_run(
+            run = await RunAuditRepository(conn).create_run(
                 pipeline_name=self.PIPELINE_NAME,
                 mode=mode,
                 scope=scope,
@@ -646,7 +645,7 @@ class ReferenceIngestionOrchestrator:
         scope = IngestionScope.SUBSET if normalized_ciks is not None else IngestionScope.FULL
 
         async with self._postgres.connection() as conn, conn.transaction():
-            run = await IngestionRunRepository(conn).create_run(
+            run = await RunAuditRepository(conn).create_run(
                 pipeline_name=self.PIPELINE_NAME,
                 mode=IngestionMode.REPLAY,
                 scope=scope,

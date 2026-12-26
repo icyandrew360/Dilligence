@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from sw.core.audit.enums import QuarantineSeverity, QuarantineStage
+from sw.core.audit.models import QuarantineEvent
 from sw.core.hashing import canonical_json_sha256
-from sw.core.ingestion.enums import QuarantineSeverity, QuarantineStage
-from sw.core.ingestion.models import QuarantineEvent
 from sw.security_master.domain.enums import SecurityType
 from sw.security_master.ingestion.models import (
     NormalizedInstrument,

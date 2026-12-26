@@ -7,9 +7,11 @@ from collections import defaultdict
 from collections.abc import AsyncIterator, Sequence
 
 from sw.core.database.postgres import PostgresClient
-from sw.core.ingestion.persistence.artifact_repo import RawArtifactRepository
-from sw.core.ingestion.persistence.records import RawArtifactRecord
-from sw.core.ingestion.raw_store.base import RawArtifactStore
+from sw.core.ingestion.raw_store import (
+    RawArtifactRecord,
+    RawArtifactRepository,
+    RawArtifactStore,
+)
 from sw.security_master.ingestion.models import IssuerRawBundle, SecTickerEntry
 from sw.security_master.ingestion.normalization.openfigi_matcher import (
     OpenFigiLookupKey,

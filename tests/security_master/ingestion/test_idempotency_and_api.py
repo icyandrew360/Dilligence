@@ -8,8 +8,8 @@ from typing import Any
 import httpx
 
 from sw.api.main import create_app
+from sw.core.audit.enums import IngestionMode, IngestionScope, RunStatus
 from sw.core.database.postgres import PostgresClient
-from sw.core.ingestion.enums import IngestionMode, IngestionScope, RunStatus
 from sw.security_master.domain.enums import SecurityType
 from sw.security_master.ingestion.models import SecTickerEntry
 from sw.security_master.ingestion.pipeline.orchestrator import ReferenceIngestionOrchestrator

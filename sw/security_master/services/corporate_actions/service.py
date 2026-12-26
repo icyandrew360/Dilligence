@@ -26,7 +26,7 @@ from sw.security_master.domain.models.corporate_action import (
     StatusUpdateEvent,
     TickerChangeEvent,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services.corporate_actions.handlers.delisting import apply_delisting
 from sw.security_master.services.corporate_actions.handlers.identifiers import (
     apply_identifier_change,

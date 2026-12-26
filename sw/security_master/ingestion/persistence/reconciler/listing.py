@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
-from sw.core.ingestion.enums import QuarantineSeverity, QuarantineStage
-from sw.core.ingestion.models import QuarantineEvent
+from sw.core.audit.enums import QuarantineSeverity, QuarantineStage
+from sw.core.audit.models import QuarantineEvent
 from sw.security_master.domain.enums import ListingIdentifierType, ListingStatus
 from sw.security_master.domain.exceptions import TemporalOverlapError, TemporalValidationError
 from sw.security_master.domain.models import (
@@ -17,7 +17,6 @@ from sw.security_master.domain.models import (
     ListingTickerCreate,
     ListingTickerTransition,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.ingestion.metrics import IssuerReconcileOutcome
 from sw.security_master.ingestion.models import (
     NormalizedInstrument,
@@ -26,6 +25,7 @@ from sw.security_master.ingestion.models import (
 )
 from sw.security_master.ingestion.normalization.mic import PRIMARY_MIC_RANK
 from sw.security_master.ingestion.persistence.crosswalk_repo import CrosswalkRepository
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 
 def select_primary_listing_index(listings: tuple[NormalizedListing, ...]) -> int | None:
@@ -68,7 +68,7 @@ async def reconcile_listings_for_instrument(
 
         # 1. Active FIGI_EXCHANGE lookup
         if norm_lst.figi_exchange:
-            ident_rows = await uow.identifiers.resolve_listing_by_identifier(
+            ident_rows = await uow.listing_identifiers.resolve_listing_by_identifier(
                 ListingIdentifierType.FIGI_EXCHANGE,
                 norm_lst.figi_exchange,
             )
@@ -318,7 +318,7 @@ async def _reconcile_listing_figi_exchange(
     initial_valid_from: date,
     outcome: IssuerReconcileOutcome,
 ) -> None:
-    existing = await uow.identifiers.list_listing_identifiers(
+    existing = await uow.listing_identifiers.list_listing_identifiers(
         listing.listing_id,
         identifier_type=ListingIdentifierType.FIGI_EXCHANGE,
     )
@@ -351,7 +351,7 @@ async def _reconcile_listing_figi_exchange(
     effective_date = initial_valid_from if active is None else as_of_date
     try:
         async with uow.savepoint():
-            res = await uow.identifiers.transition_listing_identifier(
+            res = await uow.listing_identifiers.transition_listing_identifier(
                 listing.listing_id,
                 ListingIdentifierTransition(
                     identifier_type=ListingIdentifierType.FIGI_EXCHANGE,

@@ -39,7 +39,7 @@ from sw.security_master.domain.models.listing import (
     ListingTickerCreate,
     ListingTickerTransition,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services.corporate_actions.resolvers import (
     lock_issuers,
     resolve_instrument,
@@ -393,7 +393,7 @@ async def apply_identifier_change(
         for item in event.security_identifiers:
             if item.mode == "close":
                 if item.previous_identifier_id is not None:
-                    existing_typed = await uow.identifiers.list_security_identifiers(
+                    existing_typed = await uow.security_identifiers.list_security_identifiers(
                         inst.instrument_id,
                         identifier_type=item.identifier_type,
                     )
@@ -410,12 +410,12 @@ async def apply_identifier_change(
                             f"SecurityIdentifier {item.previous_identifier_id} "
                             f"({item.identifier_type}) not found for instrument {inst.instrument_id}"
                         )
-                    closed = await uow.identifiers.close_security_identifier(
+                    closed = await uow.security_identifiers.close_security_identifier(
                         item.previous_identifier_id,
                         event.effective_date,
                     )
                 else:
-                    closed = await uow.identifiers.close_active_security_identifier(
+                    closed = await uow.security_identifiers.close_active_security_identifier(
                         inst.instrument_id,
                         item.identifier_type,
                         event.effective_date,
@@ -431,7 +431,7 @@ async def apply_identifier_change(
                 )
             elif item.mode == "add":
                 assert item.new_value is not None
-                existing = await uow.identifiers.list_security_identifiers(
+                existing = await uow.security_identifiers.list_security_identifiers(
                     inst.instrument_id,
                     identifier_type=item.identifier_type,
                 )
@@ -453,7 +453,7 @@ async def apply_identifier_change(
                         }
                     )
                 else:
-                    opened = await uow.identifiers.add_security_identifier(
+                    opened = await uow.security_identifiers.add_security_identifier(
                         SecurityIdentifierCreate(
                             instrument_id=inst.instrument_id,
                             identifier_type=item.identifier_type,
@@ -471,7 +471,7 @@ async def apply_identifier_change(
                     )
             else:
                 assert item.new_value is not None
-                existing = await uow.identifiers.list_security_identifiers(
+                existing = await uow.security_identifiers.list_security_identifiers(
                     inst.instrument_id,
                     identifier_type=item.identifier_type,
                 )
@@ -552,11 +552,11 @@ async def apply_identifier_change(
                             "pass allow_historical_splice=True for scalar historical backfills",
                             error_code="OUT_OF_ORDER_EFFECTIVE_DATE",
                         )
-                    res = await uow.identifiers.splice_security_identifier(
+                    res = await uow.security_identifiers.splice_security_identifier(
                         inst.instrument_id, trans
                     )
                 else:
-                    res = await uow.identifiers.transition_security_identifier(
+                    res = await uow.security_identifiers.transition_security_identifier(
                         inst.instrument_id, trans
                     )
                 if res.changed:
@@ -581,7 +581,7 @@ async def apply_identifier_change(
         )
         for item in event.listing_identifiers:
             if item.mode == "close":
-                closed = await uow.identifiers.close_active_listing_identifier(
+                closed = await uow.listing_identifiers.close_active_listing_identifier(
                     listing.listing_id,
                     item.identifier_type,
                     event.effective_date,
@@ -596,7 +596,7 @@ async def apply_identifier_change(
                 )
             elif item.mode == "add":
                 assert item.new_value is not None
-                existing = await uow.identifiers.list_listing_identifiers(
+                existing = await uow.listing_identifiers.list_listing_identifiers(
                     listing.listing_id,
                     identifier_type=item.identifier_type,
                 )
@@ -618,7 +618,7 @@ async def apply_identifier_change(
                         }
                     )
                 else:
-                    opened = await uow.identifiers.add_listing_identifier(
+                    opened = await uow.listing_identifiers.add_listing_identifier(
                         ListingIdentifierCreate(
                             listing_id=listing.listing_id,
                             identifier_type=item.identifier_type,
@@ -636,7 +636,7 @@ async def apply_identifier_change(
                     )
             else:
                 assert item.new_value is not None
-                existing = await uow.identifiers.list_listing_identifiers(
+                existing = await uow.listing_identifiers.list_listing_identifiers(
                     listing.listing_id,
                     identifier_type=item.identifier_type,
                 )
@@ -677,11 +677,11 @@ async def apply_identifier_change(
                             "interval; pass allow_historical_splice=True for backfills",
                             error_code="OUT_OF_ORDER_EFFECTIVE_DATE",
                         )
-                    res = await uow.identifiers.splice_listing_identifier(
+                    res = await uow.listing_identifiers.splice_listing_identifier(
                         listing.listing_id, trans
                     )
                 else:
-                    res = await uow.identifiers.transition_listing_identifier(
+                    res = await uow.listing_identifiers.transition_listing_identifier(
                         listing.listing_id, trans
                     )
                 if res.changed:

@@ -34,7 +34,7 @@ from sw.security_master.domain.models.issuer import (
     canonicalize_cik,
 )
 from sw.security_master.domain.models.listing import ListingCreate, ListingUpdate
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services.corporate_actions.handlers.delisting import apply_delisting
 from sw.security_master.services.corporate_actions.lifecycle import (
     TERMINAL_INSTRUMENT_STATUSES,
@@ -171,7 +171,7 @@ async def apply_exchange_transfer(
         replace_primary=new_is_primary,
     )
     for ident_spec in event.new_listing_identifiers:
-        await uow.identifiers.add_listing_identifier(
+        await uow.listing_identifiers.add_listing_identifier(
             ListingIdentifierCreate(
                 listing_id=new_listing.listing_id,
                 identifier_type=ident_spec.identifier_type,
@@ -508,7 +508,7 @@ async def apply_status_update(
         promoted_inst: Instrument | None = None
 
         if is_terminal and event.close_active_windows:
-            closed_rows = await uow.identifiers.close_all_active_security_identifiers(
+            closed_rows = await uow.security_identifiers.close_all_active_security_identifiers(
                 inst.instrument_id, event.effective_date
             )
             if closed_rows:

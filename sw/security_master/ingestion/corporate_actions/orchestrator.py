@@ -8,13 +8,13 @@ from datetime import date
 from pathlib import Path
 from uuid import UUID
 
+from sw.core.audit.enums import IngestionMode, IngestionScope, RunStatus
+from sw.core.audit.models import QuarantineEvent
+from sw.core.audit.run_repo import RunAuditRepository
 from sw.core.database.postgres import PostgresClient
-from sw.core.ingestion.enums import IngestionMode, IngestionScope, RunStatus
-from sw.core.ingestion.models import QuarantineEvent
-from sw.core.ingestion.persistence.artifact_repo import RawArtifactRepository
-from sw.core.ingestion.persistence.run_repo import IngestionRunRepository
 from sw.core.ingestion.raw_store import (
     LocalRawArtifactStore,
+    RawArtifactRepository,
     RawArtifactStore,
     archive_raw_payload,
 )
@@ -23,15 +23,15 @@ from sw.security_master.domain.models.corporate_action import (
     CorporateActionEventInput,
     CorporateActionOutcome,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.domain.policies.ca_planner import CorporateActionPlanner
 from sw.security_master.ingestion.config import IngestionSettings
 from sw.security_master.ingestion.corporate_actions.loader import (
     load_corporate_action_file,
     parse_corporate_action_bytes,
 )
 from sw.security_master.ingestion.persistence.schema import ensure_corporate_actions_schema
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services.corporate_actions import (
-    CorporateActionPlanner,
     CorporateActionReplayRunner,
     CorporateActionReplaySummary,
     CorporateActionRunMetrics,
@@ -197,7 +197,7 @@ class CorporateActionReplayOrchestrator:
 
         pg = self._require_postgres()
         async with pg.connection() as conn, conn.transaction():
-            archive_run = await IngestionRunRepository(conn).create_run(
+            archive_run = await RunAuditRepository(conn).create_run(
                 pipeline_name=self.PIPELINE_NAME,
                 mode=mode,
                 scope=IngestionScope.FULL,
@@ -224,7 +224,7 @@ class CorporateActionReplayOrchestrator:
         except Exception as exc:
             logger.exception("Failed to archive corporate action file %s", file_path)
             async with pg.connection() as conn, conn.transaction():
-                await IngestionRunRepository(conn).finish_run(
+                await RunAuditRepository(conn).finish_run(
                     archive_run.run_id,
                     status=RunStatus.FAILED,
                     metrics=CorporateActionRunMetrics().to_dict(),

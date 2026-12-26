@@ -16,7 +16,7 @@ from uuid import UUID
 
 import pytest
 
-from sw.core.ingestion.enums import RunStatus
+from sw.core.audit.enums import RunStatus
 from sw.security_master.domain.enums import (
     DelistingReason,
     InstrumentStatus,
@@ -50,8 +50,8 @@ from sw.security_master.domain.models import (
     SuccessorEntitySpec,
     TickerChangeEvent,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.ingestion.corporate_actions import CorporateActionReplayOrchestrator
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services import (
     LineageService,
     ResolutionService,
@@ -127,7 +127,7 @@ async def _seed_and_replay_historical_scenario(
             )
         )
         if cusip:
-            await uow.identifiers.add_security_identifier(
+            await uow.security_identifiers.add_security_identifier(
                 SecurityIdentifierCreate(
                     instrument_id=inst.instrument_id,
                     identifier_type=SecurityIdentifierType.CUSIP,
@@ -136,7 +136,7 @@ async def _seed_and_replay_historical_scenario(
                 )
             )
         if isin:
-            await uow.identifiers.add_security_identifier(
+            await uow.security_identifiers.add_security_identifier(
                 SecurityIdentifierCreate(
                     instrument_id=inst.instrument_id,
                     identifier_type=SecurityIdentifierType.ISIN,

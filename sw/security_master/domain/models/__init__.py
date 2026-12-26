@@ -16,8 +16,10 @@ from sw.security_master.domain.models.corporate_action import (
     BankruptcyEvent,
     ConversionEvent,
     CorporateActionAffectedEntity,
+    CorporateActionAffectedEntityRow,
     CorporateActionApplyOptions,
     CorporateActionEventInput,
+    CorporateActionLedgerRecord,
     CorporateActionOutcome,
     DelistingEvent,
     ExchangeTransferEvent,
@@ -69,6 +71,7 @@ from sw.security_master.domain.models.issuer import (
     IssuerUpdate,
     canonicalize_cik,
     cik_lookup_variants,
+    normalize_cik,
 )
 from sw.security_master.domain.models.lineage import (
     InstrumentLineage,
@@ -92,8 +95,10 @@ __all__ = [
     "BankruptcyEvent",
     "ConversionEvent",
     "CorporateActionAffectedEntity",
+    "CorporateActionAffectedEntityRow",
     "CorporateActionApplyOptions",
     "CorporateActionEventInput",
+    "CorporateActionLedgerRecord",
     "CorporateActionOutcome",
     "DelistingEvent",
     "DomainModel",
@@ -153,5 +158,6 @@ __all__ = [
     "UpperCodeStr",
     "canonicalize_cik",
     "cik_lookup_variants",
+    "normalize_cik",
     "normalize_code",
 ]

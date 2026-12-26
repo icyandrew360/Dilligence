@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from uuid import UUID
 
-from sw.core.ingestion.enums import QuarantineSeverity
-from sw.core.ingestion.models import QuarantineEvent
+from sw.core.audit.models import BaseRunMetrics, QuarantineEvent
 
 
 @dataclass
@@ -33,7 +32,7 @@ class IssuerReconcileOutcome:
 
 
 @dataclass
-class RunMetrics:
+class RunMetrics(BaseRunMetrics):
     """Mutable counters aggregated over a pipeline execution and serialized into ingestion_run."""
 
     issuers_seen: int = 0
@@ -53,20 +52,9 @@ class RunMetrics:
     filings_noop: int = 0
     filings_synthesized_accepted_at: int = 0
     filings_immutable_mismatches: int = 0
-    quarantine_errors: int = 0
-    quarantine_warnings: int = 0
-    quarantine_infos: int = 0
     openfigi_cache_hits: int = 0
     openfigi_api_requests: int = 0
     snapshot_absence_candidates: int = 0
-
-    def record_quarantine(self, severity: QuarantineSeverity) -> None:
-        if severity == QuarantineSeverity.ERROR:
-            self.quarantine_errors += 1
-        elif severity == QuarantineSeverity.WARNING:
-            self.quarantine_warnings += 1
-        else:
-            self.quarantine_infos += 1
 
     def apply_outcome(
         self,
@@ -95,6 +83,3 @@ class RunMetrics:
         self.filings_noop += outcome.filings_noop
         self.filings_synthesized_accepted_at += synthesized_accepted_at
         self.filings_immutable_mismatches += outcome.filings_immutable_mismatches
-
-    def to_dict(self) -> dict[str, int]:
-        return asdict(self)

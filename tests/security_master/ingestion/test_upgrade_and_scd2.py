@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from sw.core.audit.enums import IngestionMode, IngestionScope, RunStatus
 from sw.core.database.postgres import PostgresClient
-from sw.core.ingestion.enums import IngestionMode, IngestionScope, RunStatus
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.ingestion.models import SecTickerEntry
 from sw.security_master.ingestion.pipeline.orchestrator import ReferenceIngestionOrchestrator
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services import ResolutionService
 
 from .conftest import SyntheticNamespace, make_bundle, openfigi_result

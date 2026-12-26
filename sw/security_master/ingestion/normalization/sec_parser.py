@@ -8,15 +8,15 @@ from datetime import UTC, date, datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sw.core.ingestion.enums import QuarantineSeverity, QuarantineStage
-from sw.core.ingestion.models import QuarantineEvent
+from sw.core.audit.enums import QuarantineSeverity, QuarantineStage
+from sw.core.audit.models import QuarantineEvent
+from sw.security_master.domain.models.issuer import normalize_cik
 from sw.security_master.ingestion.models import (
     FormerNameSegment,
     NormalizedFiling,
     NormalizedIssuer,
     SecTickerEntry,
 )
-from sw.security_master.ingestion.normalization.cik import normalize_cik
 from sw.security_master.ingestion.normalization.country import normalize_sec_country
 from sw.security_master.ingestion.normalization.ticker import normalize_sec_ticker
 

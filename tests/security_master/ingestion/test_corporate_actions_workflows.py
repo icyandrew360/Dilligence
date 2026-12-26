@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from sw.core.ingestion.enums import IngestionMode, IngestionScope, RunStatus
+from sw.core.audit.enums import IngestionMode, IngestionScope, RunStatus
 from sw.security_master.domain.enums import (
     AffectedEntityRole,
     AffectedEntityType,
@@ -61,12 +61,14 @@ from sw.security_master.domain.models import (
     SuccessorEntitySpec,
     TickerChangeEvent,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.ingestion.corporate_actions import (
-    CorporateActionLedgerRepository,
     CorporateActionReplayOrchestrator,
 )
 from sw.security_master.ingestion.models import SecTickerEntry
+from sw.security_master.persistence.repositories.corporate_action_ledger import (
+    CorporateActionLedgerRepository,
+)
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services import LineageService, ResolutionService
 
 from .conftest import make_bundle, openfigi_result
@@ -105,7 +107,7 @@ async def _seed_equity(
         )
     )
     if cusip:
-        await uow.identifiers.add_security_identifier(
+        await uow.security_identifiers.add_security_identifier(
             SecurityIdentifierCreate(
                 instrument_id=inst.instrument_id,
                 identifier_type=SecurityIdentifierType.CUSIP,
@@ -114,7 +116,7 @@ async def _seed_equity(
             )
         )
     if isin:
-        await uow.identifiers.add_security_identifier(
+        await uow.security_identifiers.add_security_identifier(
             SecurityIdentifierCreate(
                 instrument_id=inst.instrument_id,
                 identifier_type=SecurityIdentifierType.ISIN,
@@ -134,7 +136,7 @@ async def _seed_equity(
         valid_from=listed_date,
     )
     if sedol:
-        await uow.identifiers.add_listing_identifier(
+        await uow.listing_identifiers.add_listing_identifier(
             ListingIdentifierCreate(
                 listing_id=listing.listing_id,
                 identifier_type=ListingIdentifierType.SEDOL,
@@ -1097,7 +1099,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
 
     # Add two FIGI_COMPOSITEs and close a specific one by previous_identifier_id
     async with SecurityMasterUnitOfWork(postgres) as uow:
-        figi1 = await uow.identifiers.add_security_identifier(
+        figi1 = await uow.security_identifiers.add_security_identifier(
             SecurityIdentifierCreate(
                 instrument_id=inst_a.instrument_id,
                 identifier_type=SecurityIdentifierType.FIGI_COMPOSITE,
@@ -1105,7 +1107,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
                 valid_from=date(2020, 1, 1),
             )
         )
-        await uow.identifiers.add_security_identifier(
+        await uow.security_identifiers.add_security_identifier(
             SecurityIdentifierCreate(
                 instrument_id=inst_a.instrument_id,
                 identifier_type=SecurityIdentifierType.FIGI_COMPOSITE,

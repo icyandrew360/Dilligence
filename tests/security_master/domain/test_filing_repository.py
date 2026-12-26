@@ -9,7 +9,7 @@ import pytest
 
 from sw.security_master.domain.exceptions import DuplicateEntityError, EntityNotFoundError
 from sw.security_master.domain.models import FilingCreate, FilingUpdate
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 
 async def test_filing_crud_upsert_and_point_in_time_queries(

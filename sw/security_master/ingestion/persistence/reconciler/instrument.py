@@ -6,8 +6,8 @@ from datetime import date
 from typing import Any
 from uuid import UUID
 
-from sw.core.ingestion.enums import QuarantineSeverity, QuarantineStage
-from sw.core.ingestion.models import QuarantineEvent
+from sw.core.audit.enums import QuarantineSeverity, QuarantineStage
+from sw.core.audit.models import QuarantineEvent
 from sw.security_master.domain.enums import (
     InstrumentStatus,
     SecurityIdentifierType,
@@ -19,11 +19,14 @@ from sw.security_master.domain.models import (
     InstrumentUpdate,
     SecurityIdentifierCreate,
 )
-from sw.security_master.domain.rankings import PRIMARY_MIC_RANK, SECURITY_TYPE_PRIMARY_RANK
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.domain.policies.rankings import (
+    PRIMARY_MIC_RANK,
+    SECURITY_TYPE_PRIMARY_RANK,
+)
 from sw.security_master.ingestion.metrics import IssuerReconcileOutcome
 from sw.security_master.ingestion.models import NormalizedInstrument, NormalizedIssuer
 from sw.security_master.ingestion.persistence.crosswalk_repo import CrosswalkRepository
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 
 def select_primary_instrument_index(instruments: tuple[NormalizedInstrument, ...]) -> int | None:
@@ -229,7 +232,7 @@ async def reconcile_single_instrument(
 
     # Additive FIGI_COMPOSITE reconciliation (multiple concurrent country composites allowed).
     if norm_inst.figi_composite:
-        existing_composites = await uow.identifiers.list_security_identifiers(
+        existing_composites = await uow.security_identifiers.list_security_identifiers(
             matched.instrument_id,
             identifier_type=SecurityIdentifierType.FIGI_COMPOSITE,
         )
@@ -239,7 +242,7 @@ async def reconcile_single_instrument(
         if norm_inst.figi_composite not in active_values:
             try:
                 async with uow.savepoint():
-                    await uow.identifiers.add_security_identifier(
+                    await uow.security_identifiers.add_security_identifier(
                         SecurityIdentifierCreate(
                             instrument_id=matched.instrument_id,
                             identifier_type=SecurityIdentifierType.FIGI_COMPOSITE,

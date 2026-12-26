@@ -5,49 +5,52 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
-from sw.core.database.postgres import PostgresClient
-from sw.core.ingestion.enums import (
+from sw.core.audit.enums import (
     IngestionMode,
     IngestionScope,
     QuarantineSeverity,
     QuarantineStage,
     RunStatus,
 )
-from sw.core.ingestion.models import QuarantineEvent
-from sw.core.ingestion.persistence.run_repo import IngestionRunRepository
+from sw.core.audit.models import BaseRunMetrics, QuarantineEvent
+from sw.core.audit.run_repo import RunAuditRepository
+from sw.core.database.postgres import PostgresClient
 from sw.security_master.domain.enums import CorporateActionStatus
 from sw.security_master.domain.exceptions import (
     DuplicateEntityError,
     SecurityMasterError,
-    translate_pg_errors,
 )
 from sw.security_master.domain.models.base import DomainModel
 from sw.security_master.domain.models.corporate_action import (
     CorporateActionApplyOptions,
     CorporateActionEventInput,
+    CorporateActionLedgerRecord,
     CorporateActionOutcome,
     TickerChangeEvent,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
-from sw.security_master.services.corporate_actions.causal import (
+from sw.security_master.domain.policies.ca_causal import (
     causal_keys_for_event,
     classify_error_code,
-    resolve_entity_causal_keys,
 )
-from sw.security_master.services.corporate_actions.ledger_repo import (
-    CorporateActionLedgerRecord,
-    CorporateActionLedgerRepository,
-)
-from sw.security_master.services.corporate_actions.planner import (
+from sw.security_master.domain.policies.ca_planner import (
     CorporateActionPlanner,
     PlannedUnit,
     resolve_venue_ticker_graph,
 )
-from sw.security_master.services.corporate_actions.resolvers import resolve_listing
+from sw.security_master.persistence.errors import translate_pg_errors
+from sw.security_master.persistence.locks import lock_corporate_action_replay
+from sw.security_master.persistence.repositories.corporate_action_ledger import (
+    CorporateActionLedgerRepository,
+)
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.services.corporate_actions.resolvers import (
+    resolve_entity_causal_keys,
+    resolve_listing,
+)
 from sw.security_master.services.corporate_actions.service import CorporateActionService
 
 logger = logging.getLogger(__name__)
@@ -58,7 +61,7 @@ class _DryRunRollback(Exception):
 
 
 @dataclass
-class CorporateActionRunMetrics:
+class CorporateActionRunMetrics(BaseRunMetrics):
     """Mutable counters aggregated across a corporate action replay/apply run."""
 
     events_seen: int = 0
@@ -69,21 +72,6 @@ class CorporateActionRunMetrics:
     events_causal_blocked: int = 0
     lineage_edges_created: int = 0
     swap_groups_applied: int = 0
-    quarantine_errors: int = 0
-    quarantine_warnings: int = 0
-    quarantine_infos: int = 0
-
-    def record_quarantine(self, severity: QuarantineSeverity | str) -> None:
-        sev = str(severity)
-        if sev == "error":
-            self.quarantine_errors += 1
-        elif sev == "warning":
-            self.quarantine_warnings += 1
-        else:
-            self.quarantine_infos += 1
-
-    def to_dict(self) -> dict[str, int]:
-        return asdict(self)
 
 
 class CorporateActionReplaySummary(DomainModel):
@@ -182,8 +170,8 @@ class CorporateActionReplayRunner:
         effective_as_of = as_of_date or (
             max((ev.effective_date for ev in events), default=date.today())
         )
-        ledger = CorporateActionLedgerRepository(uow.connection)
-        run_repo = IngestionRunRepository(uow.connection)
+        ledger = uow.corporate_actions
+        run_repo = RunAuditRepository(uow.connection)
 
         if opts.dry_run:
             outcomes = await self._run_dry_run_in_uow(
@@ -319,7 +307,7 @@ class CorporateActionReplayRunner:
 
         if run_id is None:
             async with postgres.connection() as conn, conn.transaction(), translate_pg_errors():
-                run = await IngestionRunRepository(conn).create_run(
+                run = await RunAuditRepository(conn).create_run(
                     pipeline_name=self.PIPELINE_NAME,
                     mode=mode,
                     scope=scope,
@@ -404,7 +392,7 @@ class CorporateActionReplayRunner:
                 metrics,
             )
             async with postgres.connection() as conn, conn.transaction(), translate_pg_errors():
-                await IngestionRunRepository(conn).finish_run(
+                await RunAuditRepository(conn).finish_run(
                     run_id,
                     status=RunStatus.FAILED,
                     metrics=metrics.to_dict(),
@@ -423,7 +411,7 @@ class CorporateActionReplayRunner:
 
         final_status = _compute_run_status(metrics)
         async with postgres.connection() as conn, conn.transaction(), translate_pg_errors():
-            await IngestionRunRepository(conn).finish_run(
+            await RunAuditRepository(conn).finish_run(
                 run_id,
                 status=final_status,
                 metrics=metrics.to_dict(),
@@ -487,11 +475,7 @@ class CorporateActionReplayRunner:
         artifact_id_by_event_key: Mapping[tuple[str, str], UUID] | None,
         metrics: CorporateActionRunMetrics,
     ) -> list[CorporateActionOutcome]:
-        async with uow.connection.cursor() as cur:
-            await cur.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                ("lifecycle:replay:global",),
-            )
+        await lock_corporate_action_replay(uow.connection)
         outcomes: list[CorporateActionOutcome] = []
         idx = 0
         while idx < len(plan):
@@ -736,7 +720,7 @@ class CorporateActionReplayRunner:
             )
             return [outcome]
 
-        ledger = CorporateActionLedgerRepository(uow.connection)
+        ledger = uow.corporate_actions
         swap_events: list[TickerChangeEvent] = [
             ev for ev in unit.events if isinstance(ev, TickerChangeEvent)
         ]
@@ -825,7 +809,7 @@ class CorporateActionReplayRunner:
         raw_artifact_id: UUID | None,
         run_id: UUID | None,
     ) -> CorporateActionOutcome:
-        ledger = CorporateActionLedgerRepository(uow.connection)
+        ledger = uow.corporate_actions
         ext_id = event.resolved_external_event_id()
         fp = event.fingerprint_sha256()
 
@@ -878,7 +862,7 @@ class CorporateActionReplayRunner:
     async def _record_isolated_failure_in_uow(
         self,
         ledger: CorporateActionLedgerRepository,
-        run_repo: IngestionRunRepository,
+        run_repo: RunAuditRepository,
         event: CorporateActionEventInput,
         *,
         run_id: UUID,
@@ -942,7 +926,7 @@ class CorporateActionReplayRunner:
         async with postgres.connection() as conn, conn.transaction():
             await self._record_isolated_failure_in_uow(
                 CorporateActionLedgerRepository(conn),
-                IngestionRunRepository(conn),
+                RunAuditRepository(conn),
                 event,
                 run_id=run_id,
                 raw_artifact_id=raw_artifact_id,
@@ -971,7 +955,7 @@ class CorporateActionReplayRunner:
         for entry in entries:
             metrics.record_quarantine(entry.severity)
         async with postgres.connection() as conn, conn.transaction(), translate_pg_errors():
-            await IngestionRunRepository(conn).insert_quarantine_records(run_id, entries)
+            await RunAuditRepository(conn).insert_quarantine_records(run_id, entries)
 
     @staticmethod
     def _artifact_id_for_event(

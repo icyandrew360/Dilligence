@@ -13,7 +13,7 @@ from sw.security_master.domain.exceptions import (
     ForeignKeyViolationError,
 )
 from sw.security_master.domain.models import InstrumentCreate, InstrumentUpdate
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 
 async def test_instrument_crud_and_nullable_patch(uow: SecurityMasterUnitOfWork) -> None:

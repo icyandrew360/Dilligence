@@ -20,7 +20,7 @@ from sw.security_master.domain.models.corporate_action import (
 )
 from sw.security_master.domain.models.instrument import Instrument
 from sw.security_master.domain.models.listing import Listing
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services.corporate_actions.lifecycle import (
     reelect_primary_listing,
     terminate_instrument_and_cascade_issuer,

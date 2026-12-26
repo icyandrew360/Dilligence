@@ -6,16 +6,14 @@ import logging
 from http import HTTPStatus
 from typing import Any
 
-import psycopg
-import psycopg_pool
 from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from psycopg import errors as pg_errors
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from sw.api.schemas.common import ProblemDetail
+from sw.core.database.errors import DB_UNAVAILABLE_EXCEPTIONS, QUERY_TIMEOUT_EXCEPTIONS
 from sw.security_master.domain.exceptions import (
     AmbiguousResolutionError,
     DomainConstraintError,
@@ -31,8 +29,8 @@ from sw.security_master.domain.exceptions import (
 logger = logging.getLogger(__name__)
 
 PROBLEM_MEDIA_TYPE = "application/problem+json"
-_ERROR_URN_PREFIX = "urn:dilligence:error:"
-_REQUEST_URN_PREFIX = "urn:dilligence:request:"
+ERROR_URN_PREFIX = "urn:dilligence:error:"
+REQUEST_URN_PREFIX = "urn:dilligence:request:"
 
 _SECURITY_MASTER_ERROR_TABLE: tuple[tuple[type[SecurityMasterError], int, str, str], ...] = (
     (EntityNotFoundError, status.HTTP_404_NOT_FOUND, "Not Found", "entity_not_found"),
@@ -83,7 +81,7 @@ _HTTP_STATUS_CODES: dict[int, str] = {
 def _request_instance(request: Request) -> str:
     request_id = getattr(request.state, "request_id", None)
     if isinstance(request_id, str) and request_id:
-        return f"{_REQUEST_URN_PREFIX}{request_id}"
+        return f"{REQUEST_URN_PREFIX}{request_id}"
     return request.url.path
 
 
@@ -101,7 +99,7 @@ def _problem_response(
     headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     payload = ProblemDetail(
-        type=f"{_ERROR_URN_PREFIX}{code}",
+        type=f"{ERROR_URN_PREFIX}{code}",
         title=title,
         status=status_code,
         detail=detail,
@@ -203,9 +201,10 @@ async def http_exception_handler(
 
 async def db_unavailable_exception_handler(
     request: Request,
-    exc: psycopg.OperationalError | psycopg_pool.PoolTimeout,
+    exc: Exception,
 ) -> JSONResponse:
     """Translate database connectivity and pool exhaustion failures into RFC 9457 503."""
+    _ = exc
     logger.exception("Database unavailable on %s %s", request.method, request.url.path)
     return _problem_response(
         request=request,
@@ -218,7 +217,7 @@ async def db_unavailable_exception_handler(
 
 async def query_timeout_exception_handler(
     request: Request,
-    exc: pg_errors.QueryCanceled,
+    exc: Exception,
 ) -> JSONResponse:
     """Translate PostgreSQL statement_timeout cancellations into RFC 9457 504."""
     logger.warning("Database query timed out on %s %s: %s", request.method, request.url.path, exc)
@@ -236,6 +235,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(SecurityMasterError, security_master_exception_handler)
     app.add_exception_handler(RequestValidationError, request_validation_exception_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
-    app.add_exception_handler(psycopg_pool.PoolTimeout, db_unavailable_exception_handler)
-    app.add_exception_handler(psycopg.OperationalError, db_unavailable_exception_handler)
-    app.add_exception_handler(pg_errors.QueryCanceled, query_timeout_exception_handler)
+    for exc_cls in DB_UNAVAILABLE_EXCEPTIONS:
+        app.add_exception_handler(exc_cls, db_unavailable_exception_handler)
+    for exc_cls in QUERY_TIMEOUT_EXCEPTIONS:
+        app.add_exception_handler(exc_cls, query_timeout_exception_handler)

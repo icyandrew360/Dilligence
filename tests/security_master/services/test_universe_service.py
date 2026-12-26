@@ -23,7 +23,7 @@ from sw.security_master.domain.models import (
     ListingCreate,
     ListingTickerTransition,
 )
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services import UniverseFilter, UniverseService
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from sw.core.database.postgres import PostgresClient
-from sw.core.ingestion.persistence.artifact_repo import RawArtifactRepository
+from sw.core.ingestion.raw_store.artifact_repo import RawArtifactRepository
 from sw.core.ingestion.raw_store.base import RawArtifactStore
 
 

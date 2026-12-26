@@ -9,10 +9,10 @@ from typing import Any, Self, TypeVar
 from psycopg import AsyncConnection, sql
 
 from sw.core.database.postgres import PostgresClient
-from sw.security_master.domain.exceptions import translate_pg_errors
+from sw.core.database.rows import pydantic_row
 from sw.security_master.domain.models.base import DomainModel
-from sw.security_master.domain.repositories.base import pydantic_row
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.errors import translate_pg_errors
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 T = TypeVar("T", bound=DomainModel)
 

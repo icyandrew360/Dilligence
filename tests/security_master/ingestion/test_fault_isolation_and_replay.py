@@ -9,25 +9,25 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from sw.core.database.postgres import PostgresClient
-from sw.core.ingestion.enums import (
+from sw.core.audit.enums import (
     IngestionMode,
     IngestionScope,
     QuarantineSeverity,
     QuarantineStage,
     RunStatus,
 )
+from sw.core.audit.run_repo import RunAuditRepository
+from sw.core.database.postgres import PostgresClient
 from sw.core.ingestion.http import FetchedPayload
-from sw.core.ingestion.persistence.run_repo import IngestionRunRepository
 from sw.core.ingestion.raw_store.local import LocalRawArtifactStore
 from sw.security_master.domain.models import FilingCreate
-from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.ingestion.config import IngestionSettings
 from sw.security_master.ingestion.connectors.openfigi import OpenFigiConnector
 from sw.security_master.ingestion.connectors.sec_edgar import SecEdgarConnector
 from sw.security_master.ingestion.models import IssuerRawBundle, SecTickerEntry
 from sw.security_master.ingestion.persistence.crosswalk_repo import CrosswalkRepository
 from sw.security_master.ingestion.pipeline.orchestrator import ReferenceIngestionOrchestrator
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 from .conftest import SyntheticNamespace, make_bundle
 
@@ -250,7 +250,7 @@ async def test_fault_isolation_co_registrants_quarantine_and_snapshot_absence(
     assert run2.metrics_json["filings_immutable_mismatches"] == 1
 
     async with postgres.connection() as conn:
-        run_repo = IngestionRunRepository(conn)
+        run_repo = RunAuditRepository(conn)
         crosswalk_repo = CrosswalkRepository(conn)
         q_records = await run_repo.list_quarantine_records(run_id=run2.run_id, limit=50)
         codes = {r.failure_code for r in q_records}
@@ -425,7 +425,7 @@ async def test_run_live_http_304_fallback_tickers_fetch_quarantine_and_offline_r
 
     # Verify per-CIK fetch error was recorded with QuarantineStage.FETCH
     async with postgres.connection() as conn:
-        q_rows = await IngestionRunRepository(conn).list_quarantine_records(run_id=run1.run_id)
+        q_rows = await RunAuditRepository(conn).list_quarantine_records(run_id=run1.run_id)
         fetch_q = [r for r in q_rows if r.stage == QuarantineStage.FETCH]
         assert len(fetch_q) == 1
         assert fetch_q[0].entity_key == cik_missing
