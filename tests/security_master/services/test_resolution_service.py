@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from sw.security_master.database.db.postgres import PostgresClient
+from sw.core.database.postgres import PostgresClient
 from sw.security_master.domain.enums import (
     DelistingReason,
     ListingIdentifierType,

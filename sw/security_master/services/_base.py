@@ -8,7 +8,7 @@ from typing import Any, Self, TypeVar
 
 from psycopg import AsyncConnection, sql
 
-from sw.security_master.database.db.postgres import PostgresClient
+from sw.core.database.postgres import PostgresClient
 from sw.security_master.domain.exceptions import translate_pg_errors
 from sw.security_master.domain.models.base import DomainModel
 from sw.security_master.domain.repositories.base import pydantic_row

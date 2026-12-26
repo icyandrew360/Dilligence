@@ -21,7 +21,7 @@ from sw.api.dependencies import (
     get_uow,
 )
 from sw.api.main import create_app
-from sw.security_master.database.config import Settings
+from sw.core.config import Settings
 from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
 from sw.security_master.services import LineageService, ResolutionService, UniverseService
 

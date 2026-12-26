@@ -118,15 +118,6 @@ class CorporateActionStatus(StrEnum):
     SUPERSEDED = "superseded"
 
 
-class CorporateActionRunStatus(StrEnum):
-    """Execution status of a corporate action replay run."""
-
-    RUNNING = "running"
-    SUCCEEDED = "succeeded"
-    PARTIAL_SUCCESS = "partial_success"
-    FAILED = "failed"
-
-
 class AffectedEntityType(StrEnum):
     """Entity kind recorded in ingestion.corporate_action_affected_entity."""
 

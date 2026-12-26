@@ -9,7 +9,7 @@ from typing import Annotated
 
 from fastapi import Depends, Query
 
-from sw.security_master.database.db import PostgresClient, get_postgres
+from sw.core.database import PostgresClient, get_postgres
 from sw.security_master.domain.enums import SecurityType, UniverseGrain
 from sw.security_master.domain.exceptions import InvalidQueryError
 from sw.security_master.domain.models.base import UpperCodeStr

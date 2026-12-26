@@ -7,15 +7,24 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date
-from typing import Any
 from uuid import UUID
 
-from sw.security_master.database.db.postgres import PostgresClient
-from sw.security_master.domain.enums import (
-    CorporateActionRunStatus,
-    CorporateActionStatus,
+from sw.core.database.postgres import PostgresClient
+from sw.core.ingestion.enums import (
+    IngestionMode,
+    IngestionScope,
+    QuarantineSeverity,
+    QuarantineStage,
+    RunStatus,
 )
-from sw.security_master.domain.exceptions import DuplicateEntityError, SecurityMasterError
+from sw.core.ingestion.models import QuarantineEvent
+from sw.core.ingestion.persistence.run_repo import IngestionRunRepository
+from sw.security_master.domain.enums import CorporateActionStatus
+from sw.security_master.domain.exceptions import (
+    DuplicateEntityError,
+    SecurityMasterError,
+    translate_pg_errors,
+)
 from sw.security_master.domain.models.base import DomainModel
 from sw.security_master.domain.models.corporate_action import (
     CorporateActionApplyOptions,
@@ -64,7 +73,7 @@ class CorporateActionRunMetrics:
     quarantine_warnings: int = 0
     quarantine_infos: int = 0
 
-    def record_quarantine(self, severity: str) -> None:
+    def record_quarantine(self, severity: QuarantineSeverity | str) -> None:
         sev = str(severity)
         if sev == "error":
             self.quarantine_errors += 1
@@ -81,7 +90,7 @@ class CorporateActionReplaySummary(DomainModel):
     """Structured summary returned by replay_events / apply_file / REST replay."""
 
     run_id: UUID | None = None
-    status: CorporateActionRunStatus
+    status: RunStatus
     dry_run: bool
     atomic_batch: bool
     metrics: dict[str, int]
@@ -92,7 +101,7 @@ def _compute_run_status(
     metrics: CorporateActionRunMetrics,
     *,
     has_pre_quarantine: bool = False,
-) -> CorporateActionRunStatus:
+) -> RunStatus:
     has_issues = (
         metrics.events_quarantined > 0
         or metrics.events_failed > 0
@@ -100,7 +109,7 @@ def _compute_run_status(
         or metrics.quarantine_errors > 0
         or has_pre_quarantine
     )
-    return CorporateActionRunStatus.PARTIAL_SUCCESS if has_issues else CorporateActionRunStatus.SUCCEEDED
+    return RunStatus.PARTIAL_SUCCESS if has_issues else RunStatus.SUCCEEDED
 
 
 class CorporateActionReplayRunner:
@@ -158,8 +167,8 @@ class CorporateActionReplayRunner:
         uow: SecurityMasterUnitOfWork,
         events: Sequence[CorporateActionEventInput],
         *,
-        mode: str = "replay",
-        scope: str = "full",
+        mode: IngestionMode | str = IngestionMode.REPLAY,
+        scope: IngestionScope | str = IngestionScope.FULL,
         as_of_date: date | None = None,
         options: CorporateActionApplyOptions | None = None,
         atomic_batch: bool = False,
@@ -174,6 +183,7 @@ class CorporateActionReplayRunner:
             max((ev.effective_date for ev in events), default=date.today())
         )
         ledger = CorporateActionLedgerRepository(uow.connection)
+        run_repo = IngestionRunRepository(uow.connection)
 
         if opts.dry_run:
             outcomes = await self._run_dry_run_in_uow(
@@ -191,19 +201,21 @@ class CorporateActionReplayRunner:
                 outcomes=tuple(outcomes),
             )
 
-        run_id = await ledger.create_replay_run(
-            pipeline_name=self.PIPELINE_NAME,
-            mode=mode,
-            scope=scope,
-            as_of_date=effective_as_of,
-            config_json={
-                "atomic_batch": atomic_batch,
-                "allow_historical_splice": opts.allow_historical_splice,
-                "event_count": len(events),
-                "planned_units": len(plan),
-                "raw_artifact_id": str(raw_artifact_id) if raw_artifact_id else None,
-            },
-        )
+        async with translate_pg_errors():
+            run = await run_repo.create_run(
+                pipeline_name=self.PIPELINE_NAME,
+                mode=mode,
+                scope=scope,
+                as_of_date=effective_as_of,
+                config_json={
+                    "atomic_batch": atomic_batch,
+                    "allow_historical_splice": opts.allow_historical_splice,
+                    "event_count": len(events),
+                    "planned_units": len(plan),
+                    "raw_artifact_id": str(raw_artifact_id) if raw_artifact_id else None,
+                },
+            )
+        run_id = run.run_id
 
         if atomic_batch:
             outcomes = await self._run_atomic_in_uow(
@@ -234,6 +246,7 @@ class CorporateActionReplayRunner:
                 ),
                 persist_failure=lambda ev, code, detail: self._record_isolated_failure_in_uow(
                     ledger,
+                    run_repo,
                     ev,
                     run_id=run_id,
                     raw_artifact_id=self._artifact_id_for_event(
@@ -247,11 +260,12 @@ class CorporateActionReplayRunner:
             )
 
         final_status = _compute_run_status(metrics)
-        await ledger.finish_replay_run(
-            run_id,
-            status=final_status,
-            metrics=metrics.to_dict(),
-        )
+        async with translate_pg_errors():
+            await run_repo.finish_run(
+                run_id,
+                status=final_status,
+                metrics=metrics.to_dict(),
+            )
         return CorporateActionReplaySummary(
             run_id=run_id,
             status=final_status,
@@ -267,14 +281,14 @@ class CorporateActionReplayRunner:
         events: Sequence[CorporateActionEventInput],
         *,
         run_id: UUID | None = None,
-        mode: str = "replay",
-        scope: str = "full",
+        mode: IngestionMode | str = IngestionMode.REPLAY,
+        scope: IngestionScope | str = IngestionScope.FULL,
         as_of_date: date | None = None,
         options: CorporateActionApplyOptions | None = None,
         atomic_batch: bool = False,
         raw_artifact_id: UUID | None = None,
         artifact_id_by_event_key: Mapping[tuple[str, str], UUID] | None = None,
-        pre_quarantine: Sequence[dict[str, Any]] = (),
+        pre_quarantine: Sequence[QuarantineEvent] = (),
     ) -> CorporateActionReplaySummary:
         """Plan and execute events over a PostgresClient with per-unit or atomic transactions."""
         opts = options or CorporateActionApplyOptions()
@@ -293,7 +307,7 @@ class CorporateActionReplayRunner:
                     metrics=metrics,
                 )
             for pq in pre_quarantine:
-                metrics.record_quarantine(pq["severity"])
+                metrics.record_quarantine(pq.severity)
             return CorporateActionReplaySummary(
                 run_id=None,
                 status=_compute_run_status(metrics, has_pre_quarantine=bool(pre_quarantine)),
@@ -304,8 +318,8 @@ class CorporateActionReplayRunner:
             )
 
         if run_id is None:
-            async with postgres.connection() as conn, conn.transaction():
-                run_id = await CorporateActionLedgerRepository(conn).create_replay_run(
+            async with postgres.connection() as conn, conn.transaction(), translate_pg_errors():
+                run = await IngestionRunRepository(conn).create_run(
                     pipeline_name=self.PIPELINE_NAME,
                     mode=mode,
                     scope=scope,
@@ -318,6 +332,7 @@ class CorporateActionReplayRunner:
                         "raw_artifact_id": str(raw_artifact_id) if raw_artifact_id else None,
                     },
                 )
+                run_id = run.run_id
 
         if pre_quarantine:
             await self._flush_quarantine_entries(postgres, run_id, pre_quarantine, metrics)
@@ -373,25 +388,25 @@ class CorporateActionReplayRunner:
                 postgres,
                 run_id,
                 [
-                    {
-                        "source": "corporate_actions",
-                        "entity_key": str(run_id),
-                        "stage": "persist",
-                        "severity": "error",
-                        "failure_code": err_code,
-                        "detail": f"Atomic corporate action replay rolled back: {exc}",
-                        "payload_json": {
+                    QuarantineEvent(
+                        source="corporate_actions",
+                        entity_key=str(run_id),
+                        stage=QuarantineStage.PERSIST,
+                        severity=QuarantineSeverity.ERROR,
+                        failure_code=err_code,
+                        detail=f"Atomic corporate action replay rolled back: {exc}",
+                        payload_json={
                             "run_id": str(run_id),
                             "error_type": type(exc).__name__,
                         },
-                    }
+                    )
                 ],
                 metrics,
             )
-            async with postgres.connection() as conn, conn.transaction():
-                await CorporateActionLedgerRepository(conn).finish_replay_run(
+            async with postgres.connection() as conn, conn.transaction(), translate_pg_errors():
+                await IngestionRunRepository(conn).finish_run(
                     run_id,
-                    status=CorporateActionRunStatus.FAILED,
+                    status=RunStatus.FAILED,
                     metrics=metrics.to_dict(),
                     error_summary=str(exc),
                 )
@@ -399,7 +414,7 @@ class CorporateActionReplayRunner:
                 raise
             return CorporateActionReplaySummary(
                 run_id=run_id,
-                status=CorporateActionRunStatus.FAILED,
+                status=RunStatus.FAILED,
                 dry_run=False,
                 atomic_batch=atomic_batch,
                 metrics=metrics.to_dict(),
@@ -407,8 +422,8 @@ class CorporateActionReplayRunner:
             )
 
         final_status = _compute_run_status(metrics)
-        async with postgres.connection() as conn, conn.transaction():
-            await CorporateActionLedgerRepository(conn).finish_replay_run(
+        async with postgres.connection() as conn, conn.transaction(), translate_pg_errors():
+            await IngestionRunRepository(conn).finish_run(
                 run_id,
                 status=final_status,
                 metrics=metrics.to_dict(),
@@ -863,6 +878,7 @@ class CorporateActionReplayRunner:
     async def _record_isolated_failure_in_uow(
         self,
         ledger: CorporateActionLedgerRepository,
+        run_repo: IngestionRunRepository,
         event: CorporateActionEventInput,
         *,
         run_id: UUID,
@@ -895,17 +911,22 @@ class CorporateActionReplayRunner:
                 raw_artifact_id=raw_artifact_id,
                 run_id=run_id,
             )
-        metrics.record_quarantine("error")
-        await ledger.insert_quarantine_entry(
-            run_id=run_id,
-            source=event.source,
-            entity_key=ext_id,
-            stage="persist",
-            severity="error",
-            failure_code=error_code,
-            detail=error_detail,
-            payload_json=event.canonical_payload_dict(),
-        )
+        metrics.record_quarantine(QuarantineSeverity.ERROR)
+        async with translate_pg_errors():
+            await run_repo.insert_quarantine_records(
+                run_id,
+                [
+                    QuarantineEvent(
+                        source=event.source,
+                        entity_key=ext_id,
+                        stage=QuarantineStage.PERSIST,
+                        severity=QuarantineSeverity.ERROR,
+                        failure_code=error_code,
+                        detail=error_detail,
+                        payload_json=event.canonical_payload_dict(),
+                    )
+                ],
+            )
 
     async def _persist_failed_in_pool(
         self,
@@ -921,6 +942,7 @@ class CorporateActionReplayRunner:
         async with postgres.connection() as conn, conn.transaction():
             await self._record_isolated_failure_in_uow(
                 CorporateActionLedgerRepository(conn),
+                IngestionRunRepository(conn),
                 event,
                 run_id=run_id,
                 raw_artifact_id=raw_artifact_id,
@@ -941,25 +963,15 @@ class CorporateActionReplayRunner:
         self,
         postgres: PostgresClient,
         run_id: UUID,
-        entries: Sequence[dict[str, Any]],
+        entries: Sequence[QuarantineEvent],
         metrics: CorporateActionRunMetrics,
     ) -> None:
         if not entries:
             return
-        async with postgres.connection() as conn, conn.transaction():
-            ledger = CorporateActionLedgerRepository(conn)
-            for entry in entries:
-                metrics.record_quarantine(entry["severity"])
-                await ledger.insert_quarantine_entry(
-                    run_id=run_id,
-                    source=entry["source"],
-                    entity_key=entry["entity_key"],
-                    stage=str(entry["stage"]),
-                    severity=str(entry["severity"]),
-                    failure_code=entry["failure_code"],
-                    detail=entry["detail"],
-                    payload_json=entry["payload_json"],
-                )
+        for entry in entries:
+            metrics.record_quarantine(entry.severity)
+        async with postgres.connection() as conn, conn.transaction(), translate_pg_errors():
+            await IngestionRunRepository(conn).insert_quarantine_records(run_id, entries)
 
     @staticmethod
     def _artifact_id_for_event(

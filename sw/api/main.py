@@ -12,7 +12,7 @@ from sw.api.errors import register_exception_handlers
 from sw.api.middleware import RequestContextMiddleware
 from sw.api.routes import api_v1_router
 from sw.api.routes.health import router as health_router
-from sw.security_master.database.db import DatabaseManager, get_db, get_postgres
+from sw.core.database import DatabaseManager, get_db, get_postgres
 
 
 def create_app(database: DatabaseManager | None = None) -> FastAPI:

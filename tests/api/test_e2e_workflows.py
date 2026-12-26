@@ -10,9 +10,9 @@ import pytest
 
 from sw.api.errors import PROBLEM_MEDIA_TYPE
 from sw.api.main import create_app
-from sw.security_master.database.config import Settings
-from sw.security_master.database.db import get_postgres
-from sw.security_master.database.db.postgres import PostgresClient
+from sw.core.config import Settings
+from sw.core.database import get_postgres
+from sw.core.database.postgres import PostgresClient
 from sw.security_master.domain.repositories.unit_of_work import SecurityMasterUnitOfWork
 
 from .conftest import UniqueFactory

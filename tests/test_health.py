@@ -7,7 +7,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from sw.api.main import create_app
-from sw.security_master.database.db import get_db
+from sw.core.database import get_db
 
 
 class _FakeDB:

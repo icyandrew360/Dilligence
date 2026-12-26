@@ -9,7 +9,7 @@ from typing import Any, Self
 from psycopg import AsyncConnection, sql
 from psycopg.pq import TransactionStatus
 
-from sw.security_master.database.db.postgres import PostgresClient
+from sw.core.database.postgres import PostgresClient
 from sw.security_master.domain.repositories.filing import FilingRepository
 from sw.security_master.domain.repositories.identifier import IdentifierRepository
 from sw.security_master.domain.repositories.instrument import InstrumentRepository

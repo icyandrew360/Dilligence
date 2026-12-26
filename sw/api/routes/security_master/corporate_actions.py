@@ -13,6 +13,7 @@ from sw.api.schemas.security_master.corporate_actions import (
     CorporateActionApplyRequest,
     CorporateActionReplayRequest,
 )
+from sw.core.ingestion.enums import IngestionMode, IngestionScope
 from sw.security_master.domain.enums import (
     AffectedEntityType,
     CorporateActionStatus,
@@ -53,8 +54,8 @@ async def replay_corporate_actions(
     return await runner.replay_events_in_uow(
         uow,
         payload.events,
-        mode="replay",
-        scope="full",
+        mode=IngestionMode.REPLAY,
+        scope=IngestionScope.FULL,
         as_of_date=payload.as_of_date,
         options=payload.to_options(),
         atomic_batch=payload.atomic_batch,

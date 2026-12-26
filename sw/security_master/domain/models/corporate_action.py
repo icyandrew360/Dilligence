@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -11,6 +9,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, Field, TypeAdapter, model_validator
 
+from sw.core.hashing import canonical_json_sha256
 from sw.security_master.domain.enums import (
     AffectedEntityRole,
     AffectedEntityType,
@@ -266,12 +265,7 @@ class BaseCorporateActionEvent(DomainModel):
 
     def fingerprint_sha256(self) -> str:
         """Compute deterministic SHA-256 hex digest over canonical payload fields."""
-        raw = json.dumps(
-            self.canonical_payload_dict(),
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        return hashlib.sha256(raw).hexdigest()
+        return canonical_json_sha256(self.canonical_payload_dict())
 
     def resolved_external_event_id(self) -> str:
         """Return explicit external_event_id or a deterministic auto-generated key."""

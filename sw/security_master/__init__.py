@@ -1,4 +1,4 @@
-"""Security Master feature package (database infrastructure, domain layer, and PIT services)."""
+"""Security Master feature package (domain layer, PIT services, and ingestion pipelines)."""
 
 from sw.security_master.domain import SecurityMasterUnitOfWork
 from sw.security_master.services import LineageService, ResolutionService, UniverseService

@@ -10,7 +10,7 @@ import psycopg
 import pytest_asyncio
 from psycopg import AsyncConnection
 
-from sw.security_master.database.config import Settings
+from sw.core.config import Settings
 
 
 @pytest_asyncio.fixture

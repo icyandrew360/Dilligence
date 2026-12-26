@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Response, status
 
 from sw.api.schemas.common import HealthResponse
-from sw.security_master.database.db import DatabaseManager, get_db
+from sw.core.database import DatabaseManager, get_db
 
 router = APIRouter(tags=["health"])
 

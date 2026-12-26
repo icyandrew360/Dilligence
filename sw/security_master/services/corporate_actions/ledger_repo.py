@@ -1,4 +1,4 @@
-"""Async repository for corporate action ledger events, affected entities, and replay run audit."""
+"""Async repository for corporate action ledger events and affected entities."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from psycopg.types.json import Jsonb
 
 from sw.security_master.domain.enums import (
     AffectedEntityType,
-    CorporateActionRunStatus,
     CorporateActionStatus,
     CorporateActionType,
 )
@@ -61,7 +60,7 @@ class CorporateActionLedgerRecord(DomainModel):
 
 
 class CorporateActionLedgerRepository:
-    """Data access layer for ingestion.corporate_action_event, affected entities, and run audit."""
+    """Data access layer for ingestion.corporate_action_event and affected entities."""
 
     def __init__(self, conn: AsyncConnection[Any]) -> None:
         self._conn = conn
@@ -399,99 +398,4 @@ class CorporateActionLedgerRepository:
             r.model_copy(update={"affected_entities": tuple(by_event.get(r.event_id, ()))})
             for r in rows
         ]
-
-    # ------------------------------------------------------------------
-    # Lightweight Run & Quarantine Audit Helpers (ingestion_run / quarantine_record)
-    # ------------------------------------------------------------------
-
-    async def create_replay_run(
-        self,
-        *,
-        pipeline_name: str,
-        mode: str,
-        scope: str,
-        as_of_date: date,
-        config_json: dict[str, Any] | None = None,
-    ) -> UUID:
-        query = """
-            INSERT INTO ingestion.ingestion_run (
-                pipeline_name, mode, scope, status, as_of_date, config_json
-            )
-            VALUES (%(pipeline_name)s, %(mode)s, %(scope)s, 'running', %(as_of_date)s, %(config_json)s)
-            RETURNING run_id
-        """
-        async with translate_pg_errors(), self._conn.cursor() as cur:
-            await cur.execute(
-                query,
-                {
-                    "pipeline_name": pipeline_name,
-                    "mode": str(mode),
-                    "scope": str(scope),
-                    "as_of_date": as_of_date,
-                    "config_json": Jsonb(config_json or {}),
-                },
-            )
-            row = await cur.fetchone()
-            assert row is not None
-            return UUID(str(row[0]))
-
-    async def finish_replay_run(
-        self,
-        run_id: UUID,
-        *,
-        status: CorporateActionRunStatus | str,
-        metrics: dict[str, Any],
-        error_summary: str | None = None,
-    ) -> None:
-        query = """
-            UPDATE ingestion.ingestion_run
-            SET status = %(status)s,
-                metrics_json = %(metrics_json)s,
-                completed_at = now(),
-                error_summary = %(error_summary)s
-            WHERE run_id = %(run_id)s
-        """
-        async with translate_pg_errors(), self._conn.cursor() as cur:
-            await cur.execute(
-                query,
-                {
-                    "run_id": run_id,
-                    "status": str(status),
-                    "metrics_json": Jsonb(metrics),
-                    "error_summary": error_summary,
-                },
-            )
-
-    async def insert_quarantine_entry(
-        self,
-        *,
-        run_id: UUID,
-        source: str,
-        entity_key: str,
-        stage: str,
-        severity: str,
-        failure_code: str,
-        detail: str,
-        payload_json: dict[str, Any],
-    ) -> None:
-        query = """
-            INSERT INTO ingestion.quarantine_record (
-                run_id, source, entity_key, stage, severity, failure_code, detail, payload_json
-            )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        """
-        async with translate_pg_errors(), self._conn.cursor() as cur:
-            await cur.execute(
-                query,
-                (
-                    run_id,
-                    source,
-                    entity_key,
-                    stage,
-                    severity,
-                    failure_code,
-                    detail,
-                    Jsonb(payload_json),
-                ),
-            )
 

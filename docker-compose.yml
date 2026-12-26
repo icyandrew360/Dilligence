@@ -109,7 +109,7 @@ services:
         condition: service_healthy
     networks:
       - dilligence-net
-    entrypoint: ["python", "-m", "sw.ingestion"]
+    entrypoint: ["python", "-m", "sw.security_master.ingestion"]
 
 volumes:
   postgres_data:
