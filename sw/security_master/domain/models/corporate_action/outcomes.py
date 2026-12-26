@@ -63,7 +63,7 @@ class CorporateActionApplyOptions(DomainModel):
 
 
 class CorporateActionOutcome(DomainModel):
-    """Structured outcome returned by CorporateActionService and replay runs."""
+    """Structured outcome returned by CorporateActionApplicationService and replay runs."""
 
     event_id: UUID | None = None
     source: str

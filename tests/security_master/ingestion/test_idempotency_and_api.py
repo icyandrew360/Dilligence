@@ -12,7 +12,7 @@ from sw.core.audit.enums import IngestionMode, IngestionScope, RunStatus
 from sw.core.database.postgres import PostgresClient
 from sw.security_master.domain.enums import SecurityType
 from sw.security_master.ingestion.models import SecTickerEntry
-from sw.security_master.ingestion.pipeline.orchestrator import ReferenceIngestionOrchestrator
+from sw.security_master.ingestion.pipelines import ReferenceIngestionPipeline
 
 from .conftest import (
     SyntheticNamespace,
@@ -24,7 +24,7 @@ from .conftest import (
 
 async def test_golden_fixture_idempotency_and_api_verification(
     ingestion_env: tuple[
-        PostgresClient, ReferenceIngestionOrchestrator, SyntheticNamespace, list[Any]
+        PostgresClient, ReferenceIngestionPipeline, SyntheticNamespace, list[Any]
     ],
 ) -> None:
     postgres, orch, ns, run_ids = ingestion_env

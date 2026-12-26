@@ -8,23 +8,21 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 
-from sw.api.dependencies import CorporateActionRunnerDep, ReadUoWDep, UoWDep
+from sw.api.dependencies import CorporateActionSvcDep, ReadUoWDep, UoWDep
 from sw.api.schemas.security_master.corporate_actions import (
     CorporateActionApplyRequest,
     CorporateActionReplayRequest,
 )
-from sw.core.audit.enums import IngestionMode, IngestionScope
+from sw.security_master.application import CorporateActionReplaySummary
 from sw.security_master.domain.enums import (
     AffectedEntityType,
     CorporateActionStatus,
     CorporateActionType,
 )
-from sw.security_master.domain.exceptions import EntityNotFoundError
 from sw.security_master.domain.models.corporate_action import (
     CorporateActionLedgerRecord,
     CorporateActionOutcome,
 )
-from sw.security_master.services import CorporateActionReplaySummary
 
 router = APIRouter(prefix="/corporate-actions", tags=["corporate-actions"])
 
@@ -33,10 +31,10 @@ router = APIRouter(prefix="/corporate-actions", tags=["corporate-actions"])
 async def apply_corporate_action(
     payload: CorporateActionApplyRequest,
     uow: UoWDep,
-    runner: CorporateActionRunnerDep,
+    svc: CorporateActionSvcDep,
 ) -> CorporateActionOutcome:
     """Apply a single corporate action atomically with ledger idempotency."""
-    return await runner.apply_single_in_uow(
+    return await svc.apply_single_in_uow(
         uow,
         payload.event,
         options=payload.to_options(),
@@ -47,14 +45,12 @@ async def apply_corporate_action(
 async def replay_corporate_actions(
     payload: CorporateActionReplayRequest,
     uow: UoWDep,
-    runner: CorporateActionRunnerDep,
+    svc: CorporateActionSvcDep,
 ) -> CorporateActionReplaySummary:
     """Chronologically plan and execute a batch of corporate action events."""
-    return await runner.replay_events_in_uow(
+    return await svc.replay_batch_in_uow(
         uow,
         payload.events,
-        mode=IngestionMode.REPLAY,
-        scope=IngestionScope.FULL,
         as_of_date=payload.as_of_date,
         options=payload.to_options(),
         atomic_batch=payload.atomic_batch,
@@ -64,6 +60,7 @@ async def replay_corporate_actions(
 @router.get("/events", response_model=list[CorporateActionLedgerRecord])
 async def list_corporate_action_events(
     uow: ReadUoWDep,
+    svc: CorporateActionSvcDep,
     source: Annotated[str | None, Query()] = None,
     status: Annotated[CorporateActionStatus | None, Query()] = None,
     action_type: Annotated[CorporateActionType | None, Query()] = None,
@@ -76,7 +73,8 @@ async def list_corporate_action_events(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[CorporateActionLedgerRecord]:
     """List corporate action ledger events with optional entity, date, and status filters."""
-    return await uow.corporate_actions.list_events(
+    return await svc.list_events_in_uow(
+        uow,
         source=source,
         status=status,
         action_type=action_type,
@@ -94,9 +92,7 @@ async def list_corporate_action_events(
 async def get_corporate_action_event(
     event_id: UUID,
     uow: ReadUoWDep,
+    svc: CorporateActionSvcDep,
 ) -> CorporateActionLedgerRecord:
     """Retrieve one corporate action ledger event and its affected entities."""
-    record = await uow.corporate_actions.get_event(event_id)
-    if record is None:
-        raise EntityNotFoundError(f"CorporateActionEvent {event_id} not found")
-    return record
+    return await svc.get_event_in_uow(uow, event_id)

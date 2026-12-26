@@ -11,6 +11,11 @@ from typing import Any
 import pytest
 
 from sw.core.audit.enums import IngestionMode, IngestionScope, RunStatus
+from sw.security_master.application import (
+    CorporateActionApplicationService,
+    LineageService,
+    ResolutionService,
+)
 from sw.security_master.domain.enums import (
     AffectedEntityRole,
     AffectedEntityType,
@@ -61,15 +66,12 @@ from sw.security_master.domain.models import (
     SuccessorEntitySpec,
     TickerChangeEvent,
 )
-from sw.security_master.ingestion.corporate_actions import (
-    CorporateActionReplayOrchestrator,
-)
 from sw.security_master.ingestion.models import SecTickerEntry
+from sw.security_master.ingestion.pipelines import CorporateActionsPipeline
 from sw.security_master.persistence.repositories.corporate_action_ledger import (
     CorporateActionLedgerRepository,
 )
 from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
-from sw.security_master.services import LineageService, ResolutionService
 
 from .conftest import make_bundle, openfigi_result
 
@@ -219,7 +221,7 @@ async def test_ticker_reuse_swap_identifier_change_and_historical_splice(
     ingestion_env: Any,
 ) -> None:
     postgres, _, ns, run_ids = ingestion_env
-    ca_orch = CorporateActionReplayOrchestrator(postgres)
+    ca_svc = CorporateActionApplicationService(postgres)
     ex = f"X{ns.tag}"
     t_a = ns.ticker("AA")
     t_b = ns.ticker("BB")
@@ -256,7 +258,7 @@ async def test_ticker_reuse_swap_identifier_change_and_historical_splice(
         )
 
     # 1. Circular same-day ticker swap (t_a <-> t_b on 2021-06-01) + CUSIP/ISIN/SEDOL rollover
-    summary = await ca_orch.replay_events(
+    summary = await ca_svc.replay_batch(
         [
             TickerChangeEvent(
                 source="test_wf",
@@ -335,9 +337,9 @@ async def test_ticker_reuse_swap_identifier_change_and_historical_splice(
         ),
     )
     with pytest.raises(TemporalValidationError, match="OUT_OF_ORDER_EFFECTIVE_DATE"):
-        await ca_orch.apply_single(ooo_event)
+        await ca_svc.apply_single(ooo_event)
 
-    spliced = await ca_orch.apply_single(
+    spliced = await ca_svc.apply_single(
         ooo_event,
         options=CorporateActionApplyOptions(allow_historical_splice=True),
     )
@@ -352,7 +354,7 @@ async def test_ticker_reuse_swap_identifier_change_and_historical_splice(
     assert (await res_svc.resolve_identifier("CUSIP", cusip_new, date(2022, 3, 1))).instrument_id == inst_a.instrument_id  # type: ignore[union-attr]
 
     # 3. Same-day acyclic ticker reuse chain: lst_b moves t_a -> t_c while lst_a moves t_b -> t_a
-    chain_summary = await ca_orch.replay_events(
+    chain_summary = await ca_svc.replay_batch(
         [
             TickerChangeEvent(
                 source="test_wf",
@@ -388,7 +390,7 @@ async def test_delisting_cascade_primary_reelection_and_adr1_issuer_history(
     ingestion_env: Any,
 ) -> None:
     postgres, _, ns, _ = ingestion_env
-    ca_orch = CorporateActionReplayOrchestrator(postgres)
+    ca_svc = CorporateActionApplicationService(postgres)
     cik = ns.next_cik()
     t_nyse = ns.ticker("DN")
     t_nasdaq = ns.ticker("DQ")
@@ -417,7 +419,7 @@ async def test_delisting_cascade_primary_reelection_and_adr1_issuer_history(
         )
 
     # 1. Partial delisting of primary XNYS listing -> XNAS auto-promoted (ADR-2), instrument stays active
-    out1 = await ca_orch.apply_single(
+    out1 = await ca_svc.apply_single(
         DelistingEvent(
             source="test_dl",
             external_event_id=f"dl-part-{ns.tag}",
@@ -438,7 +440,7 @@ async def test_delisting_cascade_primary_reelection_and_adr1_issuer_history(
 
     # 2. Final listing delisting -> cascades instrument delisted, closes CUSIP, cascades issuer inactive,
     #    and keeps issuer_history open by default (ADR-1)
-    out2 = await ca_orch.apply_single(
+    out2 = await ca_svc.apply_single(
         DelistingEvent(
             source="test_dl",
             external_event_id=f"dl-final-{ns.tag}",
@@ -479,7 +481,7 @@ async def test_merger_spinoff_conversion_bankruptcy_exchange_transfer_and_cycle_
     ingestion_env: Any,
 ) -> None:
     postgres, _, ns, run_ids = ingestion_env
-    ca_orch = CorporateActionReplayOrchestrator(postgres)
+    ca_svc = CorporateActionApplicationService(postgres)
     cik_p = ns.next_cik()
     cik_s = ns.next_cik()
     cik_b = ns.next_cik()
@@ -536,7 +538,7 @@ async def test_merger_spinoff_conversion_bankruptcy_exchange_transfer_and_cycle_
         )
 
     # 1. Spin-off creates new child issuer + instrument + listing, parent remains active
-    spin_out = await ca_orch.apply_single(
+    spin_out = await ca_svc.apply_single(
         SpinoffEvent(
             source="test_ma",
             external_event_id=f"spin-{ns.tag}",
@@ -570,7 +572,7 @@ async def test_merger_spinoff_conversion_bankruptcy_exchange_transfer_and_cycle_
     assert spin_out.lineage_edge_id is not None
 
     # 2. Exchange transfer (XNYS -> XNAS) preserves same instrument_id & primary flag
-    xfer_out = await ca_orch.apply_single(
+    xfer_out = await ca_svc.apply_single(
         ExchangeTransferEvent(
             source="test_ma",
             external_event_id=f"xfer-{ns.tag}",
@@ -584,7 +586,7 @@ async def test_merger_spinoff_conversion_bankruptcy_exchange_transfer_and_cycle_
     assert xfer_out.summary["is_primary"] is True
 
     # 3. Stock-for-stock merger + bankruptcy + share-class conversion
-    batch = await ca_orch.replay_events(
+    batch = await ca_svc.replay_batch(
         [
             MergerEvent(
                 source="test_ma",
@@ -620,7 +622,7 @@ async def test_merger_spinoff_conversion_bankruptcy_exchange_transfer_and_cycle_
 
     # 4. Cycle protection: cannot merge inst_s back into inst_p
     with pytest.raises(TemporalValidationError, match="LINEAGE_CYCLE_DETECTED"):
-        await ca_orch.apply_single(
+        await ca_svc.apply_single(
             MergerEvent(
                 source="test_ma",
                 external_event_id=f"cycle-{ns.tag}",
@@ -633,7 +635,7 @@ async def test_merger_spinoff_conversion_bankruptcy_exchange_transfer_and_cycle_
 
     # 5. Primary update rejects terminal instrument
     with pytest.raises(Exception, match="Cannot promote non-active instrument"):
-        await ca_orch.apply_single(
+        await ca_svc.apply_single(
             PrimaryUpdateEvent(
                 source="test_ma",
                 external_event_id=f"prim-fail-{ns.tag}",
@@ -668,11 +670,12 @@ async def test_drift_causal_barrier_dry_run_file_and_raw_store_replay(
     from sw.security_master.ingestion.config import IngestionSettings
 
     raw_store = LocalRawArtifactStore(tmp_path / "ca_raw")
-    ca_orch = CorporateActionReplayOrchestrator(
+    ca_pipeline = CorporateActionsPipeline(
         postgres,
         IngestionSettings(ingestion_raw_store_dir=tmp_path / "ca_raw"),
         raw_store=raw_store,
     )
+    ca_svc = ca_pipeline.service
     cik = ns.next_cik()
     ex = f"F{ns.tag}"
     t1 = ns.ticker("F1")
@@ -689,7 +692,7 @@ async def test_drift_causal_barrier_dry_run_file_and_raw_store_replay(
         )
 
     # Dry-run leaves DB untouched
-    dry = await ca_orch.apply_single(
+    dry = await ca_svc.apply_single(
         TickerChangeEvent(
             source="file_src",
             external_event_id=f"dry-{ns.tag}",
@@ -721,14 +724,14 @@ async def test_drift_causal_barrier_dry_run_file_and_raw_store_replay(
         + "\n",
         encoding="utf-8",
     )
-    file_sum = await ca_orch.apply_file(ndjson_path)
+    file_sum = await ca_pipeline.apply_file(ndjson_path)
     assert file_sum.run_id is not None
     run_ids.append(file_sum.run_id)
     assert file_sum.status == RunStatus.SUCCEEDED
     assert file_sum.metrics["events_applied"] == 1
 
     # Offline replay from raw_store is an idempotent no-op
-    replay_sum = await ca_orch.replay_from_raw_store(source=f"src_{ns.tag}")
+    replay_sum = await ca_pipeline.replay_from_raw_store(source=f"src_{ns.tag}")
     assert replay_sum.run_id is not None
     run_ids.append(replay_sum.run_id)
     assert replay_sum.status == RunStatus.SUCCEEDED
@@ -737,7 +740,7 @@ async def test_drift_causal_barrier_dry_run_file_and_raw_store_replay(
 
     # Payload drift on same (source, external_event_id) raises DuplicateEntityError
     with pytest.raises(DuplicateEntityError, match="EVENT_PAYLOAD_DRIFT"):
-        await ca_orch.apply_single(
+        await ca_svc.apply_single(
             TickerChangeEvent(
                 source=f"src_{ns.tag}",
                 external_event_id=f"ev1-{ns.tag}",
@@ -748,7 +751,7 @@ async def test_drift_causal_barrier_dry_run_file_and_raw_store_replay(
         )
 
     # Causal barrier: failed event on lst blocks downstream event on lst in same run
-    cb_sum = await ca_orch.replay_events(
+    cb_sum = await ca_svc.replay_batch(
         [
             TickerChangeEvent(
                 source=f"cb_{ns.tag}",
@@ -792,7 +795,7 @@ async def test_story5_ingestion_guardrails_respect_story6_terminal_states(
 ) -> None:
     """Running Story 5 incremental sync after a Story 6 acquisition must not resurrect entities."""
     postgres, ref_orch, ns, run_ids = ingestion_env
-    ca_orch = CorporateActionReplayOrchestrator(postgres)
+    ca_svc = CorporateActionApplicationService(postgres)
     cik = ns.next_cik()
     ticker = ns.ticker("ACQ")
     sc_figi = ns.figi("SC01")
@@ -854,7 +857,7 @@ async def test_story5_ingestion_guardrails_respect_story6_terminal_states(
     assert run1.status == RunStatus.SUCCEEDED
 
     # 2. Story 6 cash-out acquisition terminates Target Co on 2023-06-01
-    acq_out = await ca_orch.apply_single(
+    acq_out = await ca_svc.apply_single(
         AcquisitionEvent(
             source=f"s5_guard_{ns.tag}",
             external_event_id=f"acq-{ns.tag}",
@@ -933,11 +936,12 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
 
     postgres, _, ns, run_ids = ingestion_env
     raw_store = LocalRawArtifactStore(tmp_path / "ca_reg_raw")
-    ca_orch = CorporateActionReplayOrchestrator(
+    ca_pipeline = CorporateActionsPipeline(
         postgres,
         IngestionSettings(ingestion_raw_store_dir=tmp_path / "ca_reg_raw"),
         raw_store=raw_store,
     )
+    ca_svc = ca_pipeline.service
     src = f"reg_{ns.tag}"
     ex = f"R{ns.tag}"
     ex2 = f"Q{ns.tag}"
@@ -988,7 +992,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
         )
 
     with pytest.raises(TemporalValidationError, match="LINEAGE_CYCLE_DETECTED"):
-        await ca_orch.apply_single(
+        await ca_svc.apply_single(
             MergerEvent(
                 source=src,
                 external_event_id=f"nm-cyc-{ns.tag}",
@@ -1020,7 +1024,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
 
     # 3. old_ticker validation during historical splice
     with pytest.raises(TemporalValidationError, match="Expected historical ticker"):
-        await ca_orch.apply_single(
+        await ca_svc.apply_single(
             TickerChangeEvent(
                 source=src,
                 external_event_id=f"bad-old-{ns.tag}",
@@ -1037,7 +1041,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
         t_a_now = (await uow.listings.get_active_ticker(lst_a.listing_id)).ticker  # type: ignore[union-attr]
         t_b_now = (await uow.listings.get_active_ticker(lst_b.listing_id)).ticker  # type: ignore[union-attr]
 
-    uuid_swap = await ca_orch.replay_events(
+    uuid_swap = await ca_svc.replay_batch(
         [
             TickerChangeEvent(
                 source=src,
@@ -1062,7 +1066,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
 
     # 5. Identifier change: cross-instrument mismatch rejected; idempotent listing add; close by ID
     with pytest.raises(DomainConstraintError):
-        await ca_orch.apply_single(
+        await ca_svc.apply_single(
             IdentifierChangeEvent(
                 source=src,
                 external_event_id=f"mismatch-{ns.tag}",
@@ -1079,7 +1083,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
             )
         )
 
-    id_add_out = await ca_orch.apply_single(
+    id_add_out = await ca_svc.apply_single(
         IdentifierChangeEvent(
             source=src,
             external_event_id=f"ladd-noop-{ns.tag}",
@@ -1115,7 +1119,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
                 valid_from=date(2020, 1, 1),
             )
         )
-    close_by_id_out = await ca_orch.apply_single(
+    close_by_id_out = await ca_svc.apply_single(
         IdentifierChangeEvent(
             source=src,
             external_event_id=f"close-figi-{ns.tag}",
@@ -1155,13 +1159,13 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
         new_exchange=ex3,
         preserve_primary=False,
     )
-    xfer_res = await ca_orch.apply_single(xfer_ev)
+    xfer_res = await ca_svc.apply_single(xfer_ev)
     assert xfer_res.status == CorporateActionStatus.APPLIED
     assert xfer_res.summary["is_primary"] is False
     assert xfer_res.summary["promoted_primary_listing_id"] == str(lst_a_sec.listing_id)
 
     # 7. Delisting with listing + delist_all_listings=True delists all venues & closes history
-    dl_all = await ca_orch.apply_single(
+    dl_all = await ca_svc.apply_single(
         DelistingEvent(
             source=src,
             external_event_id=f"dl-all-{ns.tag}",
@@ -1177,7 +1181,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
 
     # Conflicting re-delisting on already-bankrupt instrument must fail (no silent MERGER overwrite)
     with pytest.raises(TemporalValidationError, match="already delisted"):
-        await ca_orch.apply_single(
+        await ca_svc.apply_single(
             DelistingEvent(
                 source=src,
                 external_event_id=f"dl-conflict-{ns.tag}",
@@ -1188,7 +1192,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
         )
 
     # Historical issuer_rename splice on closed issuer_history preserves CIK/country
-    hist_rename = await ca_orch.apply_single(
+    hist_rename = await ca_svc.apply_single(
         IssuerRenameEvent(
             source=src,
             external_event_id=f"hist-ren-{ns.tag}",
@@ -1214,7 +1218,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
             listed_date=date(2021, 1, 1),
             cusip=alias_cusip,
         )
-    alias_cb = await ca_orch.replay_events(
+    alias_cb = await ca_svc.replay_batch(
         [
             IdentifierChangeEvent(
                 source=src,
@@ -1264,7 +1268,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
             ticker=ns.ticker("NR"),
             listed_date=date(2020, 1, 2),
         )
-    reuse_p50 = await ca_orch.replay_events(
+    reuse_p50 = await ca_svc.replay_batch(
         [
             DelistingEvent(
                 source=src,
@@ -1392,8 +1396,8 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
         ),
         encoding="utf-8",
     )
-    s1 = await ca_orch.apply_file(f1)
-    s2 = await ca_orch.apply_file(f2)
+    s1 = await ca_pipeline.apply_file(f1)
+    s2 = await ca_pipeline.apply_file(f2)
     assert s1.run_id and s2.run_id
     run_ids.extend([s1.run_id, s2.run_id])
 
@@ -1413,7 +1417,7 @@ async def test_review_regressions_cycles_splices_swaps_identifiers_and_provenanc
                 "UPDATE reference.listing_ticker SET valid_to = NULL WHERE listing_id = ANY(%s::uuid[])",
                 ([lst_p1.listing_id, lst_p2.listing_id],),
             )
-    rp_prov = await ca_orch.replay_from_raw_store(source=prov_src)
+    rp_prov = await ca_pipeline.replay_from_raw_store(source=prov_src)
     assert rp_prov.run_id is not None
     run_ids.append(rp_prov.run_id)
     assert rp_prov.status == RunStatus.SUCCEEDED

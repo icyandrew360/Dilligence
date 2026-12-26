@@ -1,9 +1,15 @@
-"""Security Master feature package (domain, persistence, services, and ingestion)."""
+"""Security Master feature package (domain, persistence, application, and ingestion)."""
 
+from sw.security_master.application import (
+    CorporateActionApplicationService,
+    LineageService,
+    ResolutionService,
+    UniverseService,
+)
 from sw.security_master.persistence import SecurityMasterUnitOfWork
-from sw.security_master.services import LineageService, ResolutionService, UniverseService
 
 __all__ = [
+    "CorporateActionApplicationService",
     "LineageService",
     "ResolutionService",
     "SecurityMasterUnitOfWork",

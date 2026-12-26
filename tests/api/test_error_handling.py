@@ -23,6 +23,7 @@ from sw.api.dependencies import (
 from sw.api.errors import PROBLEM_MEDIA_TYPE, register_exception_handlers
 from sw.api.middleware import RequestContextMiddleware
 from sw.core.database.errors import DatabaseUnavailableError, QueryTimeoutError
+from sw.security_master.application.dto import ResolvedSecurity, UniverseFilter
 from sw.security_master.domain.enums import SecurityType, UniverseGrain
 from sw.security_master.domain.exceptions import (
     AmbiguousResolutionError,
@@ -36,7 +37,6 @@ from sw.security_master.domain.exceptions import (
     TemporalValidationError,
 )
 from sw.security_master.domain.models.base import UpperCodeStr
-from sw.security_master.services.models import ResolvedSecurity, UniverseFilter
 
 
 class _StrictModel(BaseModel):

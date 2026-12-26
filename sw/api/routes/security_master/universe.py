@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from sw.api.dependencies import AsOfDateDep, UniverseFilterDep, UniverseSvcDep
-from sw.security_master.services.models import (
+from sw.security_master.application.dto import (
     UniverseDiff,
     UniverseRangeMember,
     UniverseSnapshot,

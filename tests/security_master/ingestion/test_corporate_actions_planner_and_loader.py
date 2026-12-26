@@ -45,7 +45,9 @@ from sw.security_master.domain.policies.ca_planner import (
     phase_priority_for_event,
 )
 from sw.security_master.domain.policies.rankings import PRIMARY_MIC_RANK
-from sw.security_master.ingestion.corporate_actions.loader import parse_corporate_action_bytes
+from sw.security_master.ingestion.normalization.corporate_actions_parser import (
+    parse_corporate_action_bytes,
+)
 from sw.security_master.ingestion.normalization.mic import (
     PRIMARY_MIC_RANK as MIC_PRIMARY_RANK,
 )

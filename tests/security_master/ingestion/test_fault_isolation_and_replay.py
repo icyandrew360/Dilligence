@@ -25,8 +25,8 @@ from sw.security_master.ingestion.config import IngestionSettings
 from sw.security_master.ingestion.connectors.openfigi import OpenFigiConnector
 from sw.security_master.ingestion.connectors.sec_edgar import SecEdgarConnector
 from sw.security_master.ingestion.models import IssuerRawBundle, SecTickerEntry
-from sw.security_master.ingestion.persistence.crosswalk_repo import CrosswalkRepository
-from sw.security_master.ingestion.pipeline.orchestrator import ReferenceIngestionOrchestrator
+from sw.security_master.ingestion.pipelines import ReferenceIngestionPipeline
+from sw.security_master.ingestion.storage.crosswalk_repo import CrosswalkRepository
 from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 from .conftest import SyntheticNamespace, make_bundle
@@ -136,7 +136,7 @@ class _StubOpenFigiConnector(OpenFigiConnector):
 
 async def test_fault_isolation_co_registrants_quarantine_and_snapshot_absence(
     ingestion_env: tuple[
-        PostgresClient, ReferenceIngestionOrchestrator, SyntheticNamespace, list[Any]
+        PostgresClient, ReferenceIngestionPipeline, SyntheticNamespace, list[Any]
     ],
 ) -> None:
     postgres, orch, ns, run_ids = ingestion_env
@@ -287,7 +287,7 @@ async def test_fault_isolation_co_registrants_quarantine_and_snapshot_absence(
 
 async def test_run_live_http_304_fallback_tickers_fetch_quarantine_and_offline_replay(
     ingestion_env: tuple[
-        PostgresClient, ReferenceIngestionOrchestrator, SyntheticNamespace, list[Any]
+        PostgresClient, ReferenceIngestionPipeline, SyntheticNamespace, list[Any]
     ],
     tmp_path: Path,
 ) -> None:
@@ -398,7 +398,7 @@ async def test_run_live_http_304_fallback_tickers_fetch_quarantine_and_offline_r
         },
     )
 
-    live_orch = ReferenceIngestionOrchestrator(
+    live_orch = ReferenceIngestionPipeline(
         postgres,
         settings,
         raw_store=LocalRawArtifactStore(raw_dir_live),
@@ -452,7 +452,7 @@ async def test_run_live_http_304_fallback_tickers_fetch_quarantine_and_offline_r
     relocated_dir = tmp_path / "relocated_replay_store"
     shutil.copytree(raw_dir_live, relocated_dir)
     no_http_figi = _StubOpenFigiConnector(settings, responses_by_ticker={}, fail_on_call=True)
-    replay_orch = ReferenceIngestionOrchestrator(
+    replay_orch = ReferenceIngestionPipeline(
         postgres,
         settings.model_copy(update={"ingestion_raw_store_dir": relocated_dir}),
         raw_store=LocalRawArtifactStore(relocated_dir),
@@ -475,7 +475,7 @@ async def test_run_live_http_304_fallback_tickers_fetch_quarantine_and_offline_r
 
 async def test_run_live_zip_bootstrap_and_pre_run_failure_audit(
     ingestion_env: tuple[
-        PostgresClient, ReferenceIngestionOrchestrator, SyntheticNamespace, list[Any]
+        PostgresClient, ReferenceIngestionPipeline, SyntheticNamespace, list[Any]
     ],
     tmp_path: Path,
 ) -> None:
@@ -550,7 +550,7 @@ async def test_run_live_zip_bootstrap_and_pre_run_failure_audit(
         ingestion_max_concurrency=2,
     )
     sec_ok = _StubSecConnector(settings, tickers_payload=tickers_payload)
-    orch = ReferenceIngestionOrchestrator(
+    orch = ReferenceIngestionPipeline(
         postgres,
         settings,
         raw_store=LocalRawArtifactStore(settings.ingestion_raw_store_dir),
@@ -572,7 +572,7 @@ async def test_run_live_zip_bootstrap_and_pre_run_failure_audit(
 
     # Pre-run company_tickers_exchange failure MUST leave a FAILED record in ingestion_run.
     sec_failing = _StubSecConnector(settings, fail_tickers=True)
-    orch_fail = ReferenceIngestionOrchestrator(
+    orch_fail = ReferenceIngestionPipeline(
         postgres,
         settings,
         raw_store=LocalRawArtifactStore(settings.ingestion_raw_store_dir),

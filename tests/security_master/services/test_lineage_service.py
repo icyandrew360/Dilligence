@@ -8,11 +8,11 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from sw.security_master.application import LineageService
 from sw.security_master.domain.enums import LineageDirection, LineageEventType, SecurityType
 from sw.security_master.domain.exceptions import EntityNotFoundError
 from sw.security_master.domain.models import InstrumentCreate, InstrumentLineageCreate
 from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
-from sw.security_master.services import LineageService
 
 
 async def _make_instrument(uow: SecurityMasterUnitOfWork) -> UUID:

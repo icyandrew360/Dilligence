@@ -17,6 +17,13 @@ from uuid import UUID
 import pytest
 
 from sw.core.audit.enums import RunStatus
+from sw.security_master.application import (
+    CorporateActionApplicationService,
+    LineageService,
+    ResolutionService,
+    UniverseFilter,
+    UniverseService,
+)
 from sw.security_master.domain.enums import (
     DelistingReason,
     InstrumentStatus,
@@ -50,14 +57,7 @@ from sw.security_master.domain.models import (
     SuccessorEntitySpec,
     TickerChangeEvent,
 )
-from sw.security_master.ingestion.corporate_actions import CorporateActionReplayOrchestrator
 from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
-from sw.security_master.services import (
-    LineageService,
-    ResolutionService,
-    UniverseFilter,
-    UniverseService,
-)
 
 
 async def _seed_and_replay_historical_scenario(
@@ -363,8 +363,8 @@ async def _seed_and_replay_historical_scenario(
         ),
     ]
 
-    ca_orch = CorporateActionReplayOrchestrator(postgres)
-    summary1 = await ca_orch.replay_events(historical_events)
+    ca_svc = CorporateActionApplicationService(postgres)
+    summary1 = await ca_svc.replay_batch(historical_events)
     assert summary1.run_id is not None
     run_ids.append(summary1.run_id)
     assert summary1.status == RunStatus.SUCCEEDED
@@ -374,7 +374,7 @@ async def _seed_and_replay_historical_scenario(
     assert summary1.metrics["lineage_edges_created"] == 6
 
     # Idempotency check: replaying exact same corpus a 2nd time produces 0 mutations!
-    summary2 = await ca_orch.replay_events(historical_events)
+    summary2 = await ca_svc.replay_batch(historical_events)
     assert summary2.run_id is not None
     run_ids.append(summary2.run_id)
     assert summary2.status == RunStatus.SUCCEEDED

@@ -17,7 +17,7 @@ from sw.core.ingestion.http import (
     retry_with_backoff,
 )
 from sw.core.ingestion.raw_store.local import LocalRawArtifactStore
-from sw.security_master.ingestion.persistence.schema import CORPORATE_ACTIONS_DDL_PATH
+from sw.security_master.ingestion.storage.schema import CORPORATE_ACTIONS_DDL_PATH
 
 
 def test_project_root_and_ddl_paths_resolve_correctly() -> None:

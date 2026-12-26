@@ -7,17 +7,17 @@ from typing import Any
 
 from sw.core.audit.enums import IngestionMode, IngestionScope, RunStatus
 from sw.core.database.postgres import PostgresClient
+from sw.security_master.application import ResolutionService
 from sw.security_master.ingestion.models import SecTickerEntry
-from sw.security_master.ingestion.pipeline.orchestrator import ReferenceIngestionOrchestrator
+from sw.security_master.ingestion.pipelines import ReferenceIngestionPipeline
 from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
-from sw.security_master.services import ResolutionService
 
 from .conftest import SyntheticNamespace, make_bundle, openfigi_result
 
 
 async def test_sec_only_to_openfigi_upgrade_and_scd2_history_preservation(
     ingestion_env: tuple[
-        PostgresClient, ReferenceIngestionOrchestrator, SyntheticNamespace, list[Any]
+        PostgresClient, ReferenceIngestionPipeline, SyntheticNamespace, list[Any]
     ],
 ) -> None:
     postgres, orch, ns, run_ids = ingestion_env

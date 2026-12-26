@@ -17,7 +17,7 @@ from sw.security_master.ingestion.normalization.openfigi_matcher import (
     OpenFigiLookupKey,
     OpenFigiLookupResult,
 )
-from sw.security_master.ingestion.persistence.records import OpenFigiCacheEntry
+from sw.security_master.ingestion.storage.records import OpenFigiCacheEntry
 
 BatchArchiveCallback = Callable[[bytes, str], Awaitable[UUID | None]]
 CacheLookupCallback = Callable[

@@ -7,6 +7,10 @@ from sw.security_master.ingestion.normalization.assembler import (
     extract_fallback_ticker_entries_from_submissions,
     resolve_effective_ticker_entries,
 )
+from sw.security_master.ingestion.normalization.corporate_actions_parser import (
+    load_corporate_action_file,
+    parse_corporate_action_bytes,
+)
 from sw.security_master.ingestion.normalization.country import normalize_sec_country
 from sw.security_master.ingestion.normalization.mic import (
     PRIMARY_MIC_RANK,
@@ -53,6 +57,7 @@ __all__ = [
     "extract_earliest_filing_date",
     "extract_fallback_ticker_entries_from_submissions",
     "extract_share_class",
+    "load_corporate_action_file",
     "lookup_key_for_ticker_entry",
     "map_openfigi_exch_code_to_mic",
     "map_sec_exchange_to_mic",
@@ -62,6 +67,7 @@ __all__ = [
     "normalize_sec_ticker",
     "openfigi_exch_codes_for_mic",
     "parse_company_tickers_exchange",
+    "parse_corporate_action_bytes",
     "parse_filings_columnar",
     "parse_sec_submissions",
     "resolve_effective_ticker_entries",

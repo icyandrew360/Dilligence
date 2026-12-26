@@ -22,8 +22,8 @@ from sw.api.dependencies import (
 )
 from sw.api.main import create_app
 from sw.core.config import Settings
+from sw.security_master.application import LineageService, ResolutionService, UniverseService
 from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
-from sw.security_master.services import LineageService, ResolutionService, UniverseService
 
 
 def get_test_postgres_dsn() -> str:

@@ -7,6 +7,11 @@ from datetime import date
 import pytest
 
 from sw.core.database.postgres import PostgresClient
+from sw.security_master.application import (
+    IdentifierLookupKey,
+    ResolutionService,
+    TickerLookupKey,
+)
 from sw.security_master.domain.enums import (
     DelistingReason,
     ListingIdentifierType,
@@ -28,11 +33,6 @@ from sw.security_master.domain.models import (
     SecurityIdentifierTransition,
 )
 from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
-from sw.security_master.services import (
-    IdentifierLookupKey,
-    ResolutionService,
-    TickerLookupKey,
-)
 
 
 async def test_symbol_change_fb_to_meta_and_same_day_reuse(

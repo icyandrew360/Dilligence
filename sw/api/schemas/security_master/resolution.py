@@ -5,12 +5,12 @@ from __future__ import annotations
 from pydantic import ConfigDict, Field
 
 from sw.api.schemas.common import ApiRequestModel
-from sw.security_master.domain.models.base import DomainModel, UpperCodeStr
-from sw.security_master.services.models import (
+from sw.security_master.application.dto import (
     IdentifierLookupKey,
     ResolvedSecurity,
     TickerLookupKey,
 )
+from sw.security_master.domain.models.base import DomainModel, UpperCodeStr
 
 MAX_RESOLUTION_BATCH_SIZE = 1000
 

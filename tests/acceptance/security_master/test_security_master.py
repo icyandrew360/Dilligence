@@ -268,7 +268,7 @@ async def test_bootstrap_http_and_zip_enrichment_through_ui_endpoints(
     sm_env.sync_world()
 
     # Drive real HTTP live bootstrap via unmodified connectors
-    orch = sm_env.build_reference_orchestrator()
+    orch = sm_env.build_reference_pipeline()
     run_http = await orch.run_live(
         mode=IngestionMode.BOOTSTRAP,
         as_of_date=date(2025, 1, 15),
@@ -668,7 +668,7 @@ async def test_incremental_sync_caching_fault_recovery_and_offline_replay(
         times=1,
     )
 
-    orch = sm_env.build_reference_orchestrator()
+    orch = sm_env.build_reference_pipeline()
     run1 = await orch.run_live(
         mode=IngestionMode.INCREMENTAL,
         as_of_date=date(2025, 3, 1),
@@ -785,7 +785,7 @@ async def test_incremental_sync_caching_fault_recovery_and_offline_replay(
     world.set_raw_submissions_override(cik_corrupt, b"{not-valid-json")
     sm_env.sync_world()
 
-    orch_refresh = sm_env.build_reference_orchestrator(openfigi_cache_ttl_days=0)
+    orch_refresh = sm_env.build_reference_pipeline(openfigi_cache_ttl_days=0)
     run3 = await orch_refresh.run_live(
         mode=IngestionMode.INCREMENTAL,
         as_of_date=date(2025, 3, 10),
@@ -842,7 +842,7 @@ async def test_incremental_sync_caching_fault_recovery_and_offline_replay(
     sm_env.sec.clear_requests()
     sm_env.openfigi.clear_requests()
 
-    replay_orch = sm_env.build_reference_orchestrator(
+    replay_orch = sm_env.build_reference_pipeline(
         raw_store=relocated_store,
         ingestion_raw_store_dir=relocated_dir,
     )
@@ -935,7 +935,7 @@ async def test_corporate_actions_full_lifecycle_and_reference_sync_coexistence(
         )
     sm_env.sync_world()
 
-    ref_orch = sm_env.build_reference_orchestrator()
+    ref_orch = sm_env.build_reference_pipeline()
     boot = await ref_orch.run_live(
         mode=IngestionMode.BOOTSTRAP,
         as_of_date=date(2019, 1, 15),
@@ -1163,7 +1163,7 @@ async def test_corporate_actions_full_lifecycle_and_reference_sync_coexistence(
         serialize_corporate_actions(ndjson_events, fmt="ndjson"),
     )
 
-    ca_orch = sm_env.build_ca_orchestrator()
+    ca_orch = sm_env.build_ca_pipeline()
     file_summary = await ca_orch.apply_file(ndjson_file)
     assert file_summary.status == RunStatus.SUCCEEDED
     assert file_summary.metrics["events_applied"] == len(ndjson_events) - 1

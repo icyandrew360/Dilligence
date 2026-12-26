@@ -14,9 +14,9 @@ from sw.api.schemas.security_master.resolution import (
     BatchTickerResolveRequest,
     BatchTickerResolveResponse,
 )
+from sw.security_master.application.dto import ResolvedIssuer, ResolvedSecurity
 from sw.security_master.domain.exceptions import EntityNotFoundError
 from sw.security_master.domain.models.base import NonEmptyStr, UpperCodeStr
-from sw.security_master.services.models import ResolvedIssuer, ResolvedSecurity
 
 router = APIRouter(prefix="/resolve", tags=["resolution"])
 

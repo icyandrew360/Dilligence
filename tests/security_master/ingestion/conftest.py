@@ -23,7 +23,7 @@ from sw.security_master.ingestion.normalization.openfigi_matcher import (
     OpenFigiLookupResult,
     build_openfigi_lookup_key,
 )
-from sw.security_master.ingestion.pipeline.orchestrator import ReferenceIngestionOrchestrator
+from sw.security_master.ingestion.pipelines import ReferenceIngestionPipeline
 
 
 def make_bundle(
@@ -345,7 +345,7 @@ async def snapshot_updated_at(
 async def ingestion_env(
     tmp_path: Path,
 ) -> AsyncIterator[
-    tuple[PostgresClient, ReferenceIngestionOrchestrator, SyntheticNamespace, list[Any]]
+    tuple[PostgresClient, ReferenceIngestionPipeline, SyntheticNamespace, list[Any]]
 ]:
     postgres = PostgresClient(Settings())
     await postgres.connect(wait=True)
@@ -353,7 +353,7 @@ async def ingestion_env(
         ingestion_raw_store_dir=tmp_path / "raw_store",
         ingestion_max_concurrency=2,
     )
-    orch = ReferenceIngestionOrchestrator(
+    orch = ReferenceIngestionPipeline(
         postgres,
         settings,
         raw_store=LocalRawArtifactStore(tmp_path / "raw_store"),

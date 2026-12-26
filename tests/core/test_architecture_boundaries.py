@@ -26,9 +26,16 @@ def _matches_prefix(module_name: str, forbidden_prefix: str) -> bool:
     return module_name == forbidden_prefix or module_name.startswith(f"{forbidden_prefix}.")
 
 
-def _collect_violations(package_dir: Path, forbidden_prefixes: tuple[str, ...]) -> list[str]:
+def _collect_violations(
+    package_dir: Path,
+    forbidden_prefixes: tuple[str, ...],
+    *,
+    exclude_filenames: frozenset[str] = frozenset(),
+) -> list[str]:
     violations: list[str] = []
     for py_file in sorted(package_dir.rglob("*.py")):
+        if py_file.name in exclude_filenames:
+            continue
         rel = py_file.relative_to(PROJECT_ROOT).as_posix()
         for mod in sorted(_imported_modules(py_file)):
             for prefix in forbidden_prefixes:
@@ -37,10 +44,10 @@ def _collect_violations(package_dir: Path, forbidden_prefixes: tuple[str, ...]) 
     return violations
 
 
-def test_core_has_no_domain_or_api_dependencies() -> None:
+def test_core_has_no_domain_or_delivery_dependencies() -> None:
     violations = _collect_violations(
         SW_ROOT / "core",
-        ("sw.security_master", "sw.api", "fastapi", "starlette"),
+        ("sw.security_master", "sw.api", "sw.cli", "fastapi", "starlette"),
     )
     assert violations == []
 
@@ -68,9 +75,10 @@ def test_security_master_domain_is_pure() -> None:
             "sw.core.audit",
             "sw.core.ingestion",
             "sw.security_master.persistence",
-            "sw.security_master.services",
+            "sw.security_master.application",
             "sw.security_master.ingestion",
             "sw.api",
+            "sw.cli",
         ),
     )
     assert violations == []
@@ -80,9 +88,10 @@ def test_security_master_persistence_does_not_depend_on_higher_layers() -> None:
     violations = _collect_violations(
         SW_ROOT / "security_master" / "persistence",
         (
-            "sw.security_master.services",
+            "sw.security_master.application",
             "sw.security_master.ingestion",
             "sw.api",
+            "sw.cli",
             "aiohttp",
             "fastapi",
             "starlette",
@@ -91,13 +100,17 @@ def test_security_master_persistence_does_not_depend_on_higher_layers() -> None:
     assert violations == []
 
 
-def test_security_master_services_do_not_depend_on_ingestion_or_api() -> None:
+def test_security_master_application_is_psycopg_and_ingestion_free() -> None:
+    """Application layer orchestrates use cases with zero psycopg, HTTP, ingestion, or API imports."""
     violations = _collect_violations(
-        SW_ROOT / "security_master" / "services",
+        SW_ROOT / "security_master" / "application",
         (
+            "psycopg",
+            "psycopg_pool",
             "sw.core.ingestion",
             "sw.security_master.ingestion",
             "sw.api",
+            "sw.cli",
             "aiohttp",
             "fastapi",
             "starlette",
@@ -106,7 +119,23 @@ def test_security_master_services_do_not_depend_on_ingestion_or_api() -> None:
     assert violations == []
 
 
-def test_api_does_not_depend_on_psycopg_or_ingestion() -> None:
+def test_security_master_ingestion_does_not_depend_on_api_or_cli() -> None:
+    """Ingestion modules must not depend on HTTP delivery (sw.api) or sw.cli (except __main__ shim)."""
+    violations = _collect_violations(
+        SW_ROOT / "security_master" / "ingestion",
+        ("sw.api", "fastapi", "starlette"),
+    )
+    violations.extend(
+        _collect_violations(
+            SW_ROOT / "security_master" / "ingestion",
+            ("sw.cli",),
+            exclude_filenames=frozenset({"__main__.py"}),
+        )
+    )
+    assert violations == []
+
+
+def test_api_does_not_depend_on_psycopg_ingestion_or_cli() -> None:
     violations = _collect_violations(
         SW_ROOT / "api",
         (
@@ -114,6 +143,7 @@ def test_api_does_not_depend_on_psycopg_or_ingestion() -> None:
             "psycopg_pool",
             "sw.core.ingestion",
             "sw.security_master.ingestion",
+            "sw.cli",
         ),
     )
     assert violations == []

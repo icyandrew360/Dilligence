@@ -7,6 +7,7 @@ from datetime import date
 import polars as pl
 import pytest
 
+from sw.security_master.application import UniverseFilter, UniverseService
 from sw.security_master.domain.enums import (
     DelistingReason,
     InstrumentStatus,
@@ -24,7 +25,6 @@ from sw.security_master.domain.models import (
     ListingTickerTransition,
 )
 from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
-from sw.security_master.services import UniverseFilter, UniverseService
 
 
 async def test_survivorship_bias_free_universe_delistings_ipos_and_symbol_changes(

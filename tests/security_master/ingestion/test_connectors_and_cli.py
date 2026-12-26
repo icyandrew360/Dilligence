@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from sw.cli.security_master import _parse_ciks, build_parser
 from sw.core.hashing import canonical_json_sha256
-from sw.security_master.ingestion.__main__ import _parse_ciks, build_parser
 from sw.security_master.ingestion.config import IngestionSettings
 from sw.security_master.ingestion.connectors.openfigi import OpenFigiConnector
 from sw.security_master.ingestion.connectors.sec_zip import (
@@ -22,7 +22,7 @@ from sw.security_master.ingestion.normalization.openfigi_matcher import (
     build_openfigi_lookup_key,
     select_best_openfigi_match,
 )
-from sw.security_master.ingestion.persistence.records import OpenFigiCacheEntry
+from sw.security_master.ingestion.storage.records import OpenFigiCacheEntry
 
 
 def test_submissions_zip_filtering_and_primary_first_grouping(tmp_path: Path) -> None:

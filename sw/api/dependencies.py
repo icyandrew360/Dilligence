@@ -10,17 +10,17 @@ from typing import Annotated
 from fastapi import Depends, Query
 
 from sw.core.database import PostgresClient, get_postgres
-from sw.security_master.domain.enums import SecurityType, UniverseGrain
-from sw.security_master.domain.exceptions import InvalidQueryError
-from sw.security_master.domain.models.base import UpperCodeStr
-from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
-from sw.security_master.services import (
-    CorporateActionReplayRunner,
+from sw.security_master.application import (
+    CorporateActionApplicationService,
     LineageService,
     ResolutionService,
     UniverseFilter,
     UniverseService,
 )
+from sw.security_master.domain.enums import SecurityType, UniverseGrain
+from sw.security_master.domain.exceptions import InvalidQueryError
+from sw.security_master.domain.models.base import UpperCodeStr
+from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 _DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -62,9 +62,9 @@ def get_universe_service(postgres: PostgresDep) -> UniverseService:
     return UniverseService(postgres)
 
 
-def get_corporate_action_runner() -> CorporateActionReplayRunner:
-    """Return a stateless CorporateActionReplayRunner for request-scoped UoW execution."""
-    return CorporateActionReplayRunner()
+def get_corporate_action_service() -> CorporateActionApplicationService:
+    """Return a stateless CorporateActionApplicationService for request-scoped UoW execution."""
+    return CorporateActionApplicationService()
 
 
 def resolve_as_of_date(
@@ -157,8 +157,8 @@ ReadUoWDep = Annotated[SecurityMasterUnitOfWork, Depends(get_read_uow)]
 ResolutionSvcDep = Annotated[ResolutionService, Depends(get_resolution_service)]
 LineageSvcDep = Annotated[LineageService, Depends(get_lineage_service)]
 UniverseSvcDep = Annotated[UniverseService, Depends(get_universe_service)]
-CorporateActionRunnerDep = Annotated[
-    CorporateActionReplayRunner, Depends(get_corporate_action_runner)
+CorporateActionSvcDep = Annotated[
+    CorporateActionApplicationService, Depends(get_corporate_action_service)
 ]
 AsOfDateDep = Annotated[date, Depends(resolve_as_of_date)]
 FilingAsOfDep = Annotated[datetime | None, Depends(parse_filing_as_of)]

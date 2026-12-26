@@ -1,8 +1,9 @@
-"""Transactional Unit of Work coordinating all Security Master repositories."""
+"""Transactional Unit of Work coordinating all Security Master repositories and query gateways."""
 
 from __future__ import annotations
 
-from contextlib import AsyncExitStack
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
 from types import TracebackType
 from typing import Any, Self
 
@@ -10,6 +11,9 @@ from psycopg import AsyncConnection, sql
 from psycopg.pq import TransactionStatus
 
 from sw.core.database.postgres import PostgresClient
+from sw.security_master.persistence.queries.lineage import LineageQueryGateway
+from sw.security_master.persistence.queries.resolution import ResolutionQueryGateway
+from sw.security_master.persistence.queries.universe import UniverseQueryGateway
 from sw.security_master.persistence.repositories.corporate_action_ledger import (
     CorporateActionLedgerRepository,
 )
@@ -37,7 +41,7 @@ def _transaction_mode_sql(*, read_only: bool, repeatable_read: bool) -> str | No
 
 
 class SecurityMasterUnitOfWork:
-    """Async context manager exposing all repositories over one shared transaction/savepoint."""
+    """Async context manager exposing all repositories & query gateways over one transaction."""
 
     def __init__(
         self,
@@ -68,6 +72,9 @@ class SecurityMasterUnitOfWork:
         self._listing_identifiers: ListingIdentifierRepository | None = None
         self._filings: FilingRepository | None = None
         self._corporate_actions: CorporateActionLedgerRepository | None = None
+        self._resolution_queries: ResolutionQueryGateway | None = None
+        self._universe_queries: UniverseQueryGateway | None = None
+        self._lineage_queries: LineageQueryGateway | None = None
 
     @classmethod
     def from_connection(
@@ -137,6 +144,9 @@ class SecurityMasterUnitOfWork:
         self._listing_identifiers = ListingIdentifierRepository(conn)
         self._filings = FilingRepository(conn)
         self._corporate_actions = CorporateActionLedgerRepository(conn)
+        self._resolution_queries = ResolutionQueryGateway(conn)
+        self._universe_queries = UniverseQueryGateway(conn)
+        self._lineage_queries = LineageQueryGateway(conn)
         return self
 
     async def __aexit__(
@@ -156,6 +166,9 @@ class SecurityMasterUnitOfWork:
         self._listing_identifiers = None
         self._filings = None
         self._corporate_actions = None
+        self._resolution_queries = None
+        self._universe_queries = None
+        self._lineage_queries = None
         if stack is not None:
             await stack.__aexit__(exc_type, exc_val, exc_tb)
 
@@ -203,3 +216,50 @@ class SecurityMasterUnitOfWork:
     @property
     def corporate_actions(self) -> CorporateActionLedgerRepository:
         return self._require_active(self._corporate_actions)
+
+    @property
+    def resolution_queries(self) -> ResolutionQueryGateway:
+        return self._require_active(self._resolution_queries)
+
+    @property
+    def universe_queries(self) -> UniverseQueryGateway:
+        return self._require_active(self._universe_queries)
+
+    @property
+    def lineage_queries(self) -> LineageQueryGateway:
+        return self._require_active(self._lineage_queries)
+
+
+@asynccontextmanager
+async def open_read_uow(
+    *,
+    postgres: PostgresClient | None = None,
+    uow: SecurityMasterUnitOfWork | None = None,
+    conn: Any | None = None,
+    timeout: float = 5.0,
+    repeatable_read: bool = True,
+    statement_timeout_ms: int | None = None,
+) -> AsyncIterator[SecurityMasterUnitOfWork]:
+    """Yield an active read-only SecurityMasterUnitOfWork from a pool, UoW, or connection."""
+    if uow is not None:
+        yield uow
+        return
+    if conn is not None:
+        async with SecurityMasterUnitOfWork.from_connection(
+            conn,
+            read_only=True,
+            repeatable_read=repeatable_read,
+            statement_timeout_ms=statement_timeout_ms,
+        ) as unit:
+            yield unit
+        return
+    if postgres is None:
+        raise ValueError("Provide exactly one of 'postgres', 'uow', or 'conn'")
+    async with SecurityMasterUnitOfWork(
+        postgres,
+        timeout=timeout,
+        read_only=True,
+        repeatable_read=repeatable_read,
+        statement_timeout_ms=statement_timeout_ms,
+    ) as unit:
+        yield unit

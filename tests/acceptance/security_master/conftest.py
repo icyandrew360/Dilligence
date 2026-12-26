@@ -13,8 +13,10 @@ from sw.api.main import create_app
 from sw.core.database.postgres import PostgresClient
 from sw.core.ingestion.raw_store.local import LocalRawArtifactStore
 from sw.security_master.ingestion.config import IngestionSettings
-from sw.security_master.ingestion.corporate_actions import CorporateActionReplayOrchestrator
-from sw.security_master.ingestion.pipeline.orchestrator import ReferenceIngestionOrchestrator
+from sw.security_master.ingestion.pipelines import (
+    CorporateActionsPipeline,
+    ReferenceIngestionPipeline,
+)
 from tests.acceptance.framework import (
     AcceptanceApiClient,
     AcceptanceCliRunner,
@@ -55,7 +57,7 @@ class SecurityMasterAcceptanceEnv:
         self.sec = sec
         self.openfigi = openfigi
         self.world = MarketWorld()
-        self._orchestrators: list[ReferenceIngestionOrchestrator] = []
+        self._pipelines: list[ReferenceIngestionPipeline] = []
 
     @property
     def api(self) -> AcceptanceApiClient:
@@ -99,29 +101,29 @@ class SecurityMasterAcceptanceEnv:
         defaults.update(overrides)
         return IngestionSettings(**defaults)
 
-    def build_reference_orchestrator(
+    def build_reference_pipeline(
         self,
         *,
         raw_store: LocalRawArtifactStore | None = None,
         **settings_overrides: Any,
-    ) -> ReferenceIngestionOrchestrator:
+    ) -> ReferenceIngestionPipeline:
         settings = self.ingestion_settings(**settings_overrides)
-        orch = ReferenceIngestionOrchestrator(
+        pipeline = ReferenceIngestionPipeline(
             self.postgres,
             settings,
             raw_store=raw_store or LocalRawArtifactStore(settings.ingestion_raw_store_dir),
         )
-        self._orchestrators.append(orch)
-        return orch
+        self._pipelines.append(pipeline)
+        return pipeline
 
-    def build_ca_orchestrator(
+    def build_ca_pipeline(
         self,
         *,
         raw_store: LocalRawArtifactStore | None = None,
         **settings_overrides: Any,
-    ) -> CorporateActionReplayOrchestrator:
+    ) -> CorporateActionsPipeline:
         settings = self.ingestion_settings(**settings_overrides)
-        return CorporateActionReplayOrchestrator(
+        return CorporateActionsPipeline(
             self.postgres,
             settings,
             raw_store=raw_store or LocalRawArtifactStore(settings.ingestion_raw_store_dir),
@@ -157,10 +159,10 @@ class SecurityMasterAcceptanceEnv:
     def clone_raw_store(self, name: str = "relocated_raw_store") -> tuple[Path, LocalRawArtifactStore]:
         return self.harness.clone_raw_store(name)
 
-    async def close_orchestrators(self) -> None:
-        for orch in self._orchestrators:
-            await orch.close()
-        self._orchestrators.clear()
+    async def close_pipelines(self) -> None:
+        for pipeline in self._pipelines:
+            await pipeline.close()
+        self._pipelines.clear()
 
 
 @pytest_asyncio.fixture
@@ -187,6 +189,6 @@ async def sm_env(
             yield env
             harness.assert_no_unexpected_http_requests()
         finally:
-            await env.close_orchestrators()
+            await env.close_pipelines()
             if should_keep_db_on_failure() and test_call_failed(request):
                 harness.set_keep_db_on_exit(True)

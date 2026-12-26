@@ -13,14 +13,14 @@ from sw.api.schemas.security_master.lineage import (
     LineageEdgeCreateRequest,
     LineageEdgeUpdateRequest,
 )
-from sw.security_master.domain.enums import LineageDirection, LineageEventType
-from sw.security_master.domain.exceptions import EntityNotFoundError
-from sw.security_master.domain.models.lineage import InstrumentLineage
-from sw.security_master.services.models import (
+from sw.security_master.application.dto import (
     EffectiveInstrumentOutcome,
     LineageGraph,
     LineagePath,
 )
+from sw.security_master.domain.enums import LineageDirection, LineageEventType
+from sw.security_master.domain.exceptions import EntityNotFoundError
+from sw.security_master.domain.models.lineage import InstrumentLineage
 
 router = APIRouter(tags=["lineage"])
 
