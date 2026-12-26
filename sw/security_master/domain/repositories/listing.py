@@ -518,3 +518,36 @@ class ListingRepository(BaseRepository):
             ORDER BY valid_from ASC, exchange ASC, listing_ticker_id ASC
         """
         return await self._fetch_all(query, params, ListingTicker)
+
+    async def find_active_by_issuer_exchange_ticker(
+        self,
+        issuer_id: UUID,
+        exchange: str,
+        ticker: str,
+    ) -> Listing | None:
+        """Return the listing owned by issuer_id holding an active (exchange, ticker) mapping."""
+        prefixed_cols = ", ".join(f"l.{col.strip()}" for col in _LISTING_COLUMNS.split(","))
+        query = f"""
+            SELECT {prefixed_cols}
+            FROM reference.listing l
+            JOIN reference.instrument i
+              ON i.instrument_id = l.instrument_id
+            JOIN reference.listing_ticker lt
+              ON lt.listing_id = l.listing_id
+             AND lt.exchange = l.exchange
+             AND lt.valid_to IS NULL
+            WHERE i.issuer_id = %(issuer_id)s
+              AND l.exchange = %(exchange)s
+              AND lt.ticker = %(ticker)s
+            ORDER BY l.created_at ASC, l.listing_id ASC
+            LIMIT 1
+        """
+        return await self._fetch_one(
+            query,
+            {
+                "issuer_id": issuer_id,
+                "exchange": normalize_code(exchange),
+                "ticker": normalize_code(ticker),
+            },
+            Listing,
+        )

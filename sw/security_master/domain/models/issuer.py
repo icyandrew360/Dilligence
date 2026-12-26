@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import model_validator
 
 from sw.security_master.domain.enums import IssuerStatus
+from sw.security_master.domain.exceptions import InvalidQueryError
 from sw.security_master.domain.models.base import (
     AuditTimestampsMixin,
     DomainModel,
@@ -17,6 +18,29 @@ from sw.security_master.domain.models.base import (
     UpdateModel,
     UpperCodeStr,
 )
+
+
+def cik_lookup_variants(cik: str) -> list[str]:
+    """Return canonical 10-digit + unpadded lookup variants for SEC CIK queries.
+
+    Accepts optional leading ``CIK`` prefix (case-insensitive) to match ingestion
+    normalization while preserving non-numeric strings for permissive lookups.
+    """
+    stripped = cik.strip()
+    if not stripped:
+        raise InvalidQueryError("cik must not be empty or whitespace")
+    digits = stripped
+    if digits.upper().startswith("CIK"):
+        digits = digits[3:].strip()
+    if digits and digits.isascii() and digits.isdigit() and len(digits) <= 10:
+        padded = digits.zfill(10)
+        unpadded = digits.lstrip("0") or "0"
+        variants: list[str] = []
+        for candidate in (padded, digits, unpadded, stripped):
+            if candidate not in variants:
+                variants.append(candidate)
+        return variants
+    return [stripped]
 
 
 class Issuer(AuditTimestampsMixin):

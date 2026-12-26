@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-_DB_FIXTURE_NAMES = frozenset({"db_conn", "uow", "postgres_client", "api_app", "client"})
+_DB_FIXTURE_NAMES = frozenset(
+    {"db_conn", "uow", "postgres_client", "api_app", "client", "ingestion_env"}
+)
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

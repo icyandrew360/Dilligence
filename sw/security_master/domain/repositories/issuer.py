@@ -13,7 +13,10 @@ from sw.security_master.domain.exceptions import (
     TemporalValidationError,
     translate_pg_errors,
 )
-from sw.security_master.domain.models.base import TemporalTransitionResult, normalize_code
+from sw.security_master.domain.models.base import (
+    TemporalTransitionResult,
+    normalize_code,
+)
 from sw.security_master.domain.models.issuer import (
     Issuer,
     IssuerCreate,
@@ -22,6 +25,7 @@ from sw.security_master.domain.models.issuer import (
     IssuerHistoryInput,
     IssuerHistoryTransition,
     IssuerUpdate,
+    cik_lookup_variants,
 )
 from sw.security_master.domain.repositories.base import BaseRepository, pydantic_row
 
@@ -348,16 +352,14 @@ class IssuerRepository(BaseRepository):
         *,
         as_of: date | None = None,
     ) -> list[IssuerHistory]:
-        normalized_cik = cik.strip()
-        if not normalized_cik:
-            raise InvalidQueryError("cik must not be empty or whitespace")
-        params: dict[str, Any] = {"cik": normalized_cik}
+        variants = cik_lookup_variants(cik)
+        params: dict[str, Any] = {"cik_variants": variants}
         if as_of is not None:
             params["as_of"] = as_of
             query = f"""
                 SELECT {_ISSUER_HISTORY_COLUMNS}
                 FROM reference.issuer_history
-                WHERE cik = %(cik)s
+                WHERE cik = ANY(%(cik_variants)s::text[])
                   AND valid_from <= %(as_of)s
                   AND (valid_to IS NULL OR %(as_of)s < valid_to)
                 ORDER BY valid_from ASC, issuer_history_id ASC
@@ -366,7 +368,7 @@ class IssuerRepository(BaseRepository):
             query = f"""
                 SELECT {_ISSUER_HISTORY_COLUMNS}
                 FROM reference.issuer_history
-                WHERE cik = %(cik)s
+                WHERE cik = ANY(%(cik_variants)s::text[])
                 ORDER BY valid_from ASC, issuer_history_id ASC
             """
         return await self._fetch_all(query, params, IssuerHistory)

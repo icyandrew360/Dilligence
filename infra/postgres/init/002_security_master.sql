@@ -24,7 +24,7 @@ BEGIN
 END;
 $$;
 
-CREATE TABLE reference.issuer (
+CREATE TABLE IF NOT EXISTS reference.issuer (
     issuer_id   UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     status      TEXT        NOT NULL DEFAULT 'active',
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -34,12 +34,18 @@ CREATE TABLE reference.issuer (
         CHECK (status IN ('active', 'merged', 'bankrupt', 'inactive'))
 );
 
-CREATE TRIGGER trg_issuer_set_updated_at
-    BEFORE UPDATE ON reference.issuer
-    FOR EACH ROW
-    EXECUTE FUNCTION reference.set_updated_at();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_issuer_set_updated_at') THEN
+        CREATE TRIGGER trg_issuer_set_updated_at
+            BEFORE UPDATE ON reference.issuer
+            FOR EACH ROW
+            EXECUTE FUNCTION reference.set_updated_at();
+    END IF;
+END;
+$$;
 
-CREATE TABLE reference.issuer_history (
+CREATE TABLE IF NOT EXISTS reference.issuer_history (
     issuer_history_id UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     issuer_id         UUID        NOT NULL
         REFERENCES reference.issuer (issuer_id) ON DELETE RESTRICT,
@@ -62,20 +68,26 @@ CREATE TABLE reference.issuer_history (
         )
 );
 
-CREATE INDEX idx_issuer_history_cik_valid
+CREATE INDEX IF NOT EXISTS idx_issuer_history_cik_valid
     ON reference.issuer_history (cik, valid_from, valid_to)
     WHERE cik IS NOT NULL;
 
-CREATE INDEX idx_issuer_history_current
+CREATE INDEX IF NOT EXISTS idx_issuer_history_current
     ON reference.issuer_history (issuer_id)
     WHERE valid_to IS NULL;
 
-CREATE TRIGGER trg_issuer_history_set_updated_at
-    BEFORE UPDATE ON reference.issuer_history
-    FOR EACH ROW
-    EXECUTE FUNCTION reference.set_updated_at();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_issuer_history_set_updated_at') THEN
+        CREATE TRIGGER trg_issuer_history_set_updated_at
+            BEFORE UPDATE ON reference.issuer_history
+            FOR EACH ROW
+            EXECUTE FUNCTION reference.set_updated_at();
+    END IF;
+END;
+$$;
 
-CREATE TABLE reference.instrument (
+CREATE TABLE IF NOT EXISTS reference.instrument (
     instrument_id    UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     issuer_id        UUID        NOT NULL
         REFERENCES reference.issuer (issuer_id) ON DELETE RESTRICT,
@@ -93,23 +105,29 @@ CREATE TABLE reference.instrument (
         CHECK (status IN ('active', 'delisted', 'merged', 'bankrupt', 'matured'))
 );
 
-CREATE INDEX idx_instrument_issuer_id
+CREATE INDEX IF NOT EXISTS idx_instrument_issuer_id
     ON reference.instrument (issuer_id);
 
-CREATE UNIQUE INDEX uq_instrument_share_class_figi
+CREATE UNIQUE INDEX IF NOT EXISTS uq_instrument_share_class_figi
     ON reference.instrument (share_class_figi)
     WHERE share_class_figi IS NOT NULL;
 
-CREATE UNIQUE INDEX uq_instrument_primary_per_issuer
+CREATE UNIQUE INDEX IF NOT EXISTS uq_instrument_primary_per_issuer
     ON reference.instrument (issuer_id)
     WHERE is_primary;
 
-CREATE TRIGGER trg_instrument_set_updated_at
-    BEFORE UPDATE ON reference.instrument
-    FOR EACH ROW
-    EXECUTE FUNCTION reference.set_updated_at();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_instrument_set_updated_at') THEN
+        CREATE TRIGGER trg_instrument_set_updated_at
+            BEFORE UPDATE ON reference.instrument
+            FOR EACH ROW
+            EXECUTE FUNCTION reference.set_updated_at();
+    END IF;
+END;
+$$;
 
-CREATE TABLE reference.instrument_lineage (
+CREATE TABLE IF NOT EXISTS reference.instrument_lineage (
     lineage_id                UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     predecessor_instrument_id UUID        NOT NULL
         REFERENCES reference.instrument (instrument_id) ON DELETE RESTRICT,
@@ -130,22 +148,28 @@ CREATE TABLE reference.instrument_lineage (
         CHECK (successor_instrument_id IS NULL OR predecessor_instrument_id <> successor_instrument_id)
 );
 
-CREATE INDEX idx_instrument_lineage_predecessor
+CREATE INDEX IF NOT EXISTS idx_instrument_lineage_predecessor
     ON reference.instrument_lineage (predecessor_instrument_id, effective_date);
 
-CREATE INDEX idx_instrument_lineage_successor
+CREATE INDEX IF NOT EXISTS idx_instrument_lineage_successor
     ON reference.instrument_lineage (successor_instrument_id, effective_date)
     WHERE successor_instrument_id IS NOT NULL;
 
-CREATE INDEX idx_instrument_lineage_effective_date
+CREATE INDEX IF NOT EXISTS idx_instrument_lineage_effective_date
     ON reference.instrument_lineage (effective_date);
 
-CREATE TRIGGER trg_instrument_lineage_set_updated_at
-    BEFORE UPDATE ON reference.instrument_lineage
-    FOR EACH ROW
-    EXECUTE FUNCTION reference.set_updated_at();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_instrument_lineage_set_updated_at') THEN
+        CREATE TRIGGER trg_instrument_lineage_set_updated_at
+            BEFORE UPDATE ON reference.instrument_lineage
+            FOR EACH ROW
+            EXECUTE FUNCTION reference.set_updated_at();
+    END IF;
+END;
+$$;
 
-CREATE TABLE reference.listing (
+CREATE TABLE IF NOT EXISTS reference.listing (
     listing_id       UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     instrument_id    UUID        NOT NULL
         REFERENCES reference.instrument (instrument_id) ON DELETE RESTRICT,
@@ -180,22 +204,28 @@ CREATE TABLE reference.listing (
         )
 );
 
-CREATE INDEX idx_listing_instrument_id
+CREATE INDEX IF NOT EXISTS idx_listing_instrument_id
     ON reference.listing (instrument_id);
 
-CREATE INDEX idx_listing_exchange_dates
+CREATE INDEX IF NOT EXISTS idx_listing_exchange_dates
     ON reference.listing (exchange, listed_date, delisted_date);
 
-CREATE UNIQUE INDEX uq_listing_primary_per_instrument
+CREATE UNIQUE INDEX IF NOT EXISTS uq_listing_primary_per_instrument
     ON reference.listing (instrument_id)
     WHERE is_primary;
 
-CREATE TRIGGER trg_listing_set_updated_at
-    BEFORE UPDATE ON reference.listing
-    FOR EACH ROW
-    EXECUTE FUNCTION reference.set_updated_at();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_listing_set_updated_at') THEN
+        CREATE TRIGGER trg_listing_set_updated_at
+            BEFORE UPDATE ON reference.listing
+            FOR EACH ROW
+            EXECUTE FUNCTION reference.set_updated_at();
+    END IF;
+END;
+$$;
 
-CREATE TABLE reference.listing_ticker (
+CREATE TABLE IF NOT EXISTS reference.listing_ticker (
     listing_ticker_id UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     listing_id        UUID        NOT NULL,
     exchange          TEXT        NOT NULL,
@@ -226,18 +256,24 @@ CREATE TABLE reference.listing_ticker (
         )
 );
 
-CREATE INDEX idx_listing_ticker_listing_exchange
+CREATE INDEX IF NOT EXISTS idx_listing_ticker_listing_exchange
     ON reference.listing_ticker (listing_id, exchange);
 
-CREATE INDEX idx_listing_ticker_ticker_valid
+CREATE INDEX IF NOT EXISTS idx_listing_ticker_ticker_valid
     ON reference.listing_ticker (ticker, valid_from, valid_to);
 
-CREATE TRIGGER trg_listing_ticker_set_updated_at
-    BEFORE UPDATE ON reference.listing_ticker
-    FOR EACH ROW
-    EXECUTE FUNCTION reference.set_updated_at();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_listing_ticker_set_updated_at') THEN
+        CREATE TRIGGER trg_listing_ticker_set_updated_at
+            BEFORE UPDATE ON reference.listing_ticker
+            FOR EACH ROW
+            EXECUTE FUNCTION reference.set_updated_at();
+    END IF;
+END;
+$$;
 
-CREATE TABLE reference.security_identifier (
+CREATE TABLE IF NOT EXISTS reference.security_identifier (
     identifier_id    UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     instrument_id    UUID        NOT NULL
         REFERENCES reference.instrument (instrument_id) ON DELETE RESTRICT,
@@ -268,15 +304,21 @@ CREATE TABLE reference.security_identifier (
         ) WHERE (identifier_type IN ('ISIN', 'CUSIP'))
 );
 
-CREATE INDEX idx_security_identifier_instrument_type_valid
+CREATE INDEX IF NOT EXISTS idx_security_identifier_instrument_type_valid
     ON reference.security_identifier (instrument_id, identifier_type, valid_from, valid_to);
 
-CREATE TRIGGER trg_security_identifier_set_updated_at
-    BEFORE UPDATE ON reference.security_identifier
-    FOR EACH ROW
-    EXECUTE FUNCTION reference.set_updated_at();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_security_identifier_set_updated_at') THEN
+        CREATE TRIGGER trg_security_identifier_set_updated_at
+            BEFORE UPDATE ON reference.security_identifier
+            FOR EACH ROW
+            EXECUTE FUNCTION reference.set_updated_at();
+    END IF;
+END;
+$$;
 
-CREATE TABLE reference.listing_identifier (
+CREATE TABLE IF NOT EXISTS reference.listing_identifier (
     listing_identifier_id UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     listing_id            UUID        NOT NULL
         REFERENCES reference.listing (listing_id) ON DELETE RESTRICT,
@@ -307,12 +349,18 @@ CREATE TABLE reference.listing_identifier (
         )
 );
 
-CREATE TRIGGER trg_listing_identifier_set_updated_at
-    BEFORE UPDATE ON reference.listing_identifier
-    FOR EACH ROW
-    EXECUTE FUNCTION reference.set_updated_at();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_listing_identifier_set_updated_at') THEN
+        CREATE TRIGGER trg_listing_identifier_set_updated_at
+            BEFORE UPDATE ON reference.listing_identifier
+            FOR EACH ROW
+            EXECUTE FUNCTION reference.set_updated_at();
+    END IF;
+END;
+$$;
 
-CREATE TABLE reference.filing (
+CREATE TABLE IF NOT EXISTS reference.filing (
     filing_id        UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     issuer_id        UUID        NOT NULL
         REFERENCES reference.issuer (issuer_id) ON DELETE RESTRICT,
@@ -333,16 +381,22 @@ CREATE TABLE reference.filing (
         CHECK (length(trim(filing_type)) > 0)
 );
 
-CREATE INDEX idx_filing_issuer_accepted_at
+CREATE INDEX IF NOT EXISTS idx_filing_issuer_accepted_at
     ON reference.filing (issuer_id, accepted_at DESC);
 
-CREATE INDEX idx_filing_issuer_type_period
+CREATE INDEX IF NOT EXISTS idx_filing_issuer_type_period
     ON reference.filing (issuer_id, filing_type, period_end_date DESC);
 
-CREATE INDEX idx_filing_accepted_at
+CREATE INDEX IF NOT EXISTS idx_filing_accepted_at
     ON reference.filing (accepted_at);
 
-CREATE TRIGGER trg_filing_set_updated_at
-    BEFORE UPDATE ON reference.filing
-    FOR EACH ROW
-    EXECUTE FUNCTION reference.set_updated_at();
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'trg_filing_set_updated_at') THEN
+        CREATE TRIGGER trg_filing_set_updated_at
+            BEFORE UPDATE ON reference.filing
+            FOR EACH ROW
+            EXECUTE FUNCTION reference.set_updated_at();
+    END IF;
+END;
+$$;

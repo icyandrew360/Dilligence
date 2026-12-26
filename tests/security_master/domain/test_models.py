@@ -19,6 +19,7 @@ from sw.security_master.domain.enums import (
     SecurityIdentifierType,
     SecurityType,
 )
+from sw.security_master.domain.exceptions import InvalidQueryError
 from sw.security_master.domain.models import (
     FilingCreate,
     FilingUpdate,
@@ -35,6 +36,7 @@ from sw.security_master.domain.models import (
     ListingUpdate,
     SecurityIdentifierCreate,
     SecurityIdentifierTransition,
+    cik_lookup_variants,
 )
 
 
@@ -225,3 +227,16 @@ def test_update_models_distinguish_omitted_vs_explicit_none() -> None:
     ok_patch = ListingUpdate(status=ListingStatus.SUSPENDED, delisted_date=None)
     assert ok_patch.model_fields_set == {"status", "delisted_date"}
     assert IssuerUpdate(status=IssuerStatus.MERGED).status == IssuerStatus.MERGED
+
+
+def test_cik_lookup_variants_handles_padding_prefix_and_validation() -> None:
+    assert cik_lookup_variants("320193") == ["0000320193", "320193"]
+    assert cik_lookup_variants("0000320193") == ["0000320193", "320193"]
+    assert cik_lookup_variants("00320193") == ["0000320193", "00320193", "320193"]
+    assert cik_lookup_variants("CIK0000320193") == ["0000320193", "320193", "CIK0000320193"]
+    assert cik_lookup_variants(" cik320193 ") == ["0000320193", "320193", "cik320193"]
+    assert cik_lookup_variants("0") == ["0000000000", "0"]
+    assert cik_lookup_variants("NONNUMERIC-1") == ["NONNUMERIC-1"]
+
+    with pytest.raises(InvalidQueryError):
+        cik_lookup_variants("   ")

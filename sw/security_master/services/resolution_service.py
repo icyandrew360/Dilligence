@@ -18,10 +18,13 @@ from sw.security_master.domain.enums import (
 )
 from sw.security_master.domain.exceptions import (
     AmbiguousResolutionError,
-    InvalidQueryError,
     translate_pg_errors,
 )
-from sw.security_master.domain.models.base import DomainModel, normalize_code
+from sw.security_master.domain.models.base import (
+    DomainModel,
+    normalize_code,
+)
+from sw.security_master.domain.models.issuer import cik_lookup_variants
 from sw.security_master.domain.repositories.instrument import InstrumentRepository
 from sw.security_master.services._base import BaseReadService
 from sw.security_master.services.models import (
@@ -365,9 +368,7 @@ class ResolutionService(BaseReadService):
         include_instruments: bool = False,
     ) -> ResolvedIssuer | None:
         """Resolve an SEC CIK point-in-time to its canonical issuer (and optional instruments)."""
-        normalized_cik = cik.strip()
-        if not normalized_cik:
-            raise InvalidQueryError("cik must not be empty or whitespace")
+        variants = cik_lookup_variants(cik)
 
         query = """
             SELECT
@@ -378,7 +379,7 @@ class ResolutionService(BaseReadService):
                 ih.valid_from,
                 ih.valid_to
             FROM reference.issuer_history ih
-            WHERE ih.cik = %(cik)s
+            WHERE ih.cik = ANY(%(cik_variants)s::text[])
               AND daterange(ih.valid_from, ih.valid_to, '[)') @> %(as_of)s::date
             ORDER BY ih.valid_from ASC, ih.issuer_history_id ASC
         """
@@ -386,14 +387,14 @@ class ResolutionService(BaseReadService):
             rows = await self._fetch_all(
                 conn,
                 query,
-                {"cik": normalized_cik, "as_of": as_of_date},
+                {"cik_variants": variants, "as_of": as_of_date},
                 _IssuerHistoryRow,
             )
             if not rows:
                 return None
             if len(rows) > 1:
                 raise AmbiguousResolutionError(
-                    f"CIK '{normalized_cik}' on {as_of_date} matched multiple issuers",
+                    f"CIK '{cik.strip()}' on {as_of_date} matched multiple issuers",
                     matches=rows,
                 )
             row = rows[0]

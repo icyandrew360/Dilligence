@@ -48,3 +48,22 @@ class FilingUpdate(UpdateModel):
     filing_date: date | None = None
     accepted_at: AwareDatetime | None = None
     source_url: NonEmptyStr | None = None
+
+
+class FilingBulkUpsertMismatch(DomainModel):
+    """Existing filing whose immutable fields (issuer_id or accepted_at) differed from incoming."""
+
+    accession_number: NonEmptyStr
+    existing_issuer_id: UUID
+    incoming_issuer_id: UUID
+    existing_accepted_at: AwareDatetime
+    incoming_accepted_at: AwareDatetime
+
+
+class FilingBulkUpsertResult(DomainModel):
+    """Per-batch outcome summary from FilingRepository.bulk_upsert_filings."""
+
+    inserted: int = 0
+    updated: int = 0
+    noop: int = 0
+    mismatches: tuple[FilingBulkUpsertMismatch, ...] = ()

@@ -322,3 +322,53 @@ async def test_concurrent_ticker_transitions_serialize_cleanly(
                 "DELETE FROM reference.issuer WHERE issuer_id = %s",
                 (issuer.issuer_id,),
             )
+
+
+async def test_find_active_by_issuer_exchange_ticker(uow: SecurityMasterUnitOfWork) -> None:
+    issuer_a = await uow.issuers.create_issuer()
+    issuer_b = await uow.issuers.create_issuer()
+    inst_a = await uow.instruments.create_instrument(
+        InstrumentCreate(issuer_id=issuer_a.issuer_id, security_type=SecurityType.COMMON_STOCK)
+    )
+    listing_a, _ = await uow.listings.create_listing_with_ticker(
+        ListingCreate(
+            instrument_id=inst_a.instrument_id,
+            exchange="XNAS",
+            currency="USD",
+            listed_date=date(2015, 1, 1),
+        ),
+        ticker="OLDX",
+    )
+
+    # Active match is case-insensitive and scoped to issuer_id
+    found = await uow.listings.find_active_by_issuer_exchange_ticker(
+        issuer_a.issuer_id, "xnas", "oldx"
+    )
+    assert found is not None
+    assert found.listing_id == listing_a.listing_id
+    assert found.instrument_id == inst_a.instrument_id
+
+    # Different issuer or exchange does not match
+    assert (
+        await uow.listings.find_active_by_issuer_exchange_ticker(issuer_b.issuer_id, "XNAS", "OLDX")
+        is None
+    )
+    assert (
+        await uow.listings.find_active_by_issuer_exchange_ticker(issuer_a.issuer_id, "XNYS", "OLDX")
+        is None
+    )
+
+    # After ticker transition, historical ticker no longer matches active lookup
+    await uow.listings.transition_listing_ticker(
+        listing_a.listing_id,
+        ListingTickerTransition(ticker="NEWX", effective_date=date(2022, 1, 1)),
+    )
+    assert (
+        await uow.listings.find_active_by_issuer_exchange_ticker(issuer_a.issuer_id, "XNAS", "OLDX")
+        is None
+    )
+    found_new = await uow.listings.find_active_by_issuer_exchange_ticker(
+        issuer_a.issuer_id, "XNAS", "NEWX"
+    )
+    assert found_new is not None
+    assert found_new.listing_id == listing_a.listing_id

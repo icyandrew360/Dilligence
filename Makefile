@@ -1,6 +1,6 @@
 COMPOSE := docker compose --env-file env/.env
 
-.PHONY: all down build db-ps db-logs api test lint
+.PHONY: all down build db-ps db-logs db-migrate api test lint
 
 all:
 	$(COMPOSE) up -d
@@ -16,6 +16,12 @@ db-ps:
 
 db-logs:
 	$(COMPOSE) logs -f
+
+db-migrate:
+	@for f in infra/postgres/init/*.sql; do \
+		echo "Applying $$f..."; \
+		$(COMPOSE) exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' < "$$f" || exit 1; \
+	done
 
 api:
 	$(COMPOSE) up api

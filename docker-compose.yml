@@ -11,7 +11,7 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./sw/security_master/database/infra/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
     networks:
       - dilligence-net
     healthcheck:
@@ -38,7 +38,7 @@ services:
         hard: 262144
     volumes:
       - clickhouse_data:/var/lib/clickhouse
-      - ./sw/security_master/database/infra/clickhouse/init:/docker-entrypoint-initdb.d:ro
+      - ./infra/clickhouse/init:/docker-entrypoint-initdb.d:ro
     networks:
       - dilligence-net
     healthcheck:
@@ -90,6 +90,26 @@ services:
     networks:
       - dilligence-net
     command: pytest
+
+  ingest:
+    build: .
+    container_name: dilligence-ingest
+    profiles: ["ingest"]
+    env_file:
+      - ./env/.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+    volumes:
+      - .:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - dilligence-net
+    entrypoint: ["python", "-m", "sw.ingestion"]
 
 volumes:
   postgres_data:

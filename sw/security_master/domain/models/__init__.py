@@ -10,7 +10,13 @@ from sw.security_master.domain.models.base import (
     UpperCodeStr,
     normalize_code,
 )
-from sw.security_master.domain.models.filing import Filing, FilingCreate, FilingUpdate
+from sw.security_master.domain.models.filing import (
+    Filing,
+    FilingBulkUpsertMismatch,
+    FilingBulkUpsertResult,
+    FilingCreate,
+    FilingUpdate,
+)
 from sw.security_master.domain.models.identifier import (
     ListingIdentifier,
     ListingIdentifierCreate,
@@ -32,6 +38,7 @@ from sw.security_master.domain.models.issuer import (
     IssuerHistoryInput,
     IssuerHistoryTransition,
     IssuerUpdate,
+    cik_lookup_variants,
 )
 from sw.security_master.domain.models.lineage import (
     InstrumentLineage,
@@ -52,6 +59,8 @@ __all__ = [
     "AuditTimestampsMixin",
     "DomainModel",
     "Filing",
+    "FilingBulkUpsertMismatch",
+    "FilingBulkUpsertResult",
     "FilingCreate",
     "FilingUpdate",
     "Instrument",
@@ -85,5 +94,6 @@ __all__ = [
     "TemporalTransitionResult",
     "UpdateModel",
     "UpperCodeStr",
+    "cik_lookup_variants",
     "normalize_code",
 ]
