@@ -13,16 +13,22 @@ import pytest_asyncio
 from fastapi import FastAPI
 from psycopg import AsyncConnection
 
-from sw.api.dependencies import (
+from sw.api.dependencies.security_master import (
+    get_corporate_action_service,
+    get_curation_service,
     get_lineage_service,
-    get_read_uow,
     get_resolution_service,
     get_universe_service,
-    get_uow,
 )
 from sw.api.main import create_app
 from sw.core.config import Settings
-from sw.security_master.application import LineageService, ResolutionService, UniverseService
+from sw.security_master.application import (
+    CorporateActionApplicationService,
+    LineageService,
+    ResolutionService,
+    SecurityMasterCurationService,
+    UniverseService,
+)
 from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 
@@ -112,20 +118,12 @@ async def api_app(db_conn: AsyncConnection) -> AsyncIterator[FastAPI]:
     """Create a FastAPI app wired to the rolled-back test connection via dependency overrides."""
     app = create_app()
 
-    async def _override_uow() -> AsyncIterator[SecurityMasterUnitOfWork]:
-        async with SecurityMasterUnitOfWork.from_connection(db_conn) as unit:
-            yield unit
-
-    async def _override_read_uow() -> AsyncIterator[SecurityMasterUnitOfWork]:
-        async with SecurityMasterUnitOfWork.from_connection(
-            db_conn,
-            read_only=True,
-            repeatable_read=True,
-        ) as unit:
-            yield unit
-
-    app.dependency_overrides[get_uow] = _override_uow
-    app.dependency_overrides[get_read_uow] = _override_read_uow
+    app.dependency_overrides[get_curation_service] = (
+        lambda: SecurityMasterCurationService.from_connection(db_conn)
+    )
+    app.dependency_overrides[get_corporate_action_service] = (
+        lambda: CorporateActionApplicationService.from_connection(db_conn)
+    )
     app.dependency_overrides[get_resolution_service] = (
         lambda: ResolutionService.from_connection(db_conn)
     )

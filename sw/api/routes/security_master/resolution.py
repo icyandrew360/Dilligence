@@ -6,7 +6,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query
 
-from sw.api.dependencies import AsOfDateDep, ResolutionSvcDep
+from sw.api.dependencies.common import AsOfDateDep
+from sw.api.dependencies.security_master import ResolutionSvcDep
 from sw.api.schemas.security_master.common import CaseInsensitiveResolutionIdentifierType
 from sw.api.schemas.security_master.resolution import (
     BatchIdentifierResolveRequest,
@@ -55,7 +56,7 @@ async def resolve_tickers_batch(
     payload: BatchTickerResolveRequest,
     svc: ResolutionSvcDep,
 ) -> BatchTickerResolveResponse:
-    results = await svc.resolve_tickers_batch(payload.keys)
+    results = await svc.resolve_tickers_batch(payload.to_lookup_keys())
     return BatchTickerResolveResponse(results=results)
 
 
@@ -98,7 +99,7 @@ async def resolve_identifiers_batch(
     svc: ResolutionSvcDep,
 ) -> BatchIdentifierResolveResponse:
     results = await svc.resolve_identifiers_batch(
-        payload.keys,
+        payload.to_lookup_keys(),
         resolve_canonical_listing=payload.resolve_canonical_listing,
         preferred_exchanges=payload.preferred_exchanges,
     )

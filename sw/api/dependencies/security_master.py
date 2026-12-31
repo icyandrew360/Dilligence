@@ -1,50 +1,32 @@
-"""FastAPI dependency providers for Security Master UoW, services, and PIT query parsing."""
+"""FastAPI dependency providers for Security Master application services and PIT query parsing."""
 
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import Depends, Query
 
-from sw.core.database import PostgresClient, get_postgres
+from sw.api.dependencies.common import PostgresDep
 from sw.security_master.application import (
     CorporateActionApplicationService,
     LineageService,
     ResolutionService,
+    SecurityMasterCurationService,
     UniverseFilter,
     UniverseService,
 )
 from sw.security_master.domain.enums import SecurityType, UniverseGrain
 from sw.security_master.domain.exceptions import InvalidQueryError
 from sw.security_master.domain.models.base import UpperCodeStr
-from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
 
 _DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
-PostgresDep = Annotated[PostgresClient, Depends(get_postgres)]
 
-
-async def get_uow(
-    postgres: PostgresDep,
-) -> AsyncIterator[SecurityMasterUnitOfWork]:
-    """Yield a read-write transactional SecurityMasterUnitOfWork scoped to a single request."""
-    async with SecurityMasterUnitOfWork(postgres) as uow:
-        yield uow
-
-
-async def get_read_uow(
-    postgres: PostgresDep,
-) -> AsyncIterator[SecurityMasterUnitOfWork]:
-    """Yield a READ ONLY, REPEATABLE READ SecurityMasterUnitOfWork for GET routes."""
-    async with SecurityMasterUnitOfWork(
-        postgres,
-        read_only=True,
-        repeatable_read=True,
-    ) as uow:
-        yield uow
+def get_curation_service(postgres: PostgresDep) -> SecurityMasterCurationService:
+    """Return a pool-backed SecurityMasterCurationService for entity CRUD & lifecycle mutations."""
+    return SecurityMasterCurationService(postgres)
 
 
 def get_resolution_service(postgres: PostgresDep) -> ResolutionService:
@@ -62,23 +44,11 @@ def get_universe_service(postgres: PostgresDep) -> UniverseService:
     return UniverseService(postgres)
 
 
-def get_corporate_action_service() -> CorporateActionApplicationService:
-    """Return a stateless CorporateActionApplicationService for request-scoped UoW execution."""
-    return CorporateActionApplicationService()
-
-
-def resolve_as_of_date(
-    as_of: Annotated[
-        date | None,
-        Query(
-            description=(
-                "Point-in-time date (YYYY-MM-DD). Defaults to today's UTC date when omitted."
-            ),
-        ),
-    ] = None,
-) -> date:
-    """Return the requested point-in-time date or today's UTC date."""
-    return as_of if as_of is not None else datetime.now(UTC).date()
+def get_corporate_action_service(
+    postgres: PostgresDep,
+) -> CorporateActionApplicationService:
+    """Return a pool-backed CorporateActionApplicationService."""
+    return CorporateActionApplicationService(postgres)
 
 
 def parse_filing_as_of(
@@ -152,14 +122,29 @@ def get_universe_filter(
     )
 
 
-UoWDep = Annotated[SecurityMasterUnitOfWork, Depends(get_uow)]
-ReadUoWDep = Annotated[SecurityMasterUnitOfWork, Depends(get_read_uow)]
+CurationSvcDep = Annotated[SecurityMasterCurationService, Depends(get_curation_service)]
 ResolutionSvcDep = Annotated[ResolutionService, Depends(get_resolution_service)]
 LineageSvcDep = Annotated[LineageService, Depends(get_lineage_service)]
 UniverseSvcDep = Annotated[UniverseService, Depends(get_universe_service)]
 CorporateActionSvcDep = Annotated[
     CorporateActionApplicationService, Depends(get_corporate_action_service)
 ]
-AsOfDateDep = Annotated[date, Depends(resolve_as_of_date)]
 FilingAsOfDep = Annotated[datetime | None, Depends(parse_filing_as_of)]
 UniverseFilterDep = Annotated[UniverseFilter, Depends(get_universe_filter)]
+
+__all__ = [
+    "CorporateActionSvcDep",
+    "CurationSvcDep",
+    "FilingAsOfDep",
+    "LineageSvcDep",
+    "ResolutionSvcDep",
+    "UniverseFilterDep",
+    "UniverseSvcDep",
+    "get_corporate_action_service",
+    "get_curation_service",
+    "get_lineage_service",
+    "get_resolution_service",
+    "get_universe_filter",
+    "get_universe_service",
+    "parse_filing_as_of",
+]

@@ -1,9 +1,12 @@
-"""Security Master application layer: PIT read services, corporate actions, and DTOs."""
+"""Security Master application layer: curation, PIT read services, corporate actions, and DTOs."""
 
 from sw.security_master.application.corporate_actions import (
     CorporateActionApplicationService,
     CorporateActionBatchRunner,
     CorporateActionLedgerExecutor,
+)
+from sw.security_master.application.curation_service import (
+    SecurityMasterCurationService,
 )
 from sw.security_master.application.dto import (
     CorporateActionReplaySummary,
@@ -40,6 +43,7 @@ __all__ = [
     "ResolutionService",
     "ResolvedIssuer",
     "ResolvedSecurity",
+    "SecurityMasterCurationService",
     "TickerLookupKey",
     "UniverseDiff",
     "UniverseExit",

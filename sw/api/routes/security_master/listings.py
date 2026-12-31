@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, status
 
-from sw.api.dependencies import ReadUoWDep, UoWDep
+from sw.api.dependencies.security_master import CurationSvcDep
 from sw.api.schemas.common import CloseIntervalRequest
 from sw.api.schemas.security_master.common import CaseInsensitiveListingIdentifierType
 from sw.api.schemas.security_master.listings import (
@@ -23,7 +23,6 @@ from sw.api.schemas.security_master.listings import (
     ListingWithTickerCreateRequest,
     ListingWithTickerResponse,
 )
-from sw.security_master.domain.exceptions import EntityNotFoundError
 from sw.security_master.domain.models.base import TemporalTransitionResult
 from sw.security_master.domain.models.identifier import ListingIdentifier
 from sw.security_master.domain.models.listing import Listing, ListingTicker
@@ -39,11 +38,9 @@ router = APIRouter(tags=["listings"])
 async def create_listing(
     instrument_id: UUID,
     payload: ListingCreateRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> Listing:
-    if await uow.instruments.get_instrument(instrument_id) is None:
-        raise EntityNotFoundError(f"Instrument {instrument_id} not found")
-    return await uow.listings.create_listing(
+    return await svc.create_listing(
         payload.to_domain(instrument_id),
         replace_primary=payload.replace_primary,
     )
@@ -57,11 +54,9 @@ async def create_listing(
 async def create_listing_with_ticker(
     instrument_id: UUID,
     payload: ListingWithTickerCreateRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> ListingWithTickerResponse:
-    if await uow.instruments.get_instrument(instrument_id) is None:
-        raise EntityNotFoundError(f"Instrument {instrument_id} not found")
-    listing, ticker = await uow.listings.create_listing_with_ticker(
+    listing, ticker = await svc.create_listing_with_ticker(
         payload.to_domain(instrument_id),
         payload.ticker,
         valid_from=payload.ticker_valid_from,
@@ -72,27 +67,22 @@ async def create_listing_with_ticker(
 
 
 @router.get("/instruments/{instrument_id}/listings", response_model=list[Listing])
-async def list_listings_by_instrument(instrument_id: UUID, uow: ReadUoWDep) -> list[Listing]:
-    if await uow.instruments.get_instrument(instrument_id) is None:
-        raise EntityNotFoundError(f"Instrument {instrument_id} not found")
-    return await uow.listings.list_by_instrument(instrument_id)
+async def list_listings_by_instrument(instrument_id: UUID, svc: CurationSvcDep) -> list[Listing]:
+    return await svc.list_listings_by_instrument(instrument_id)
 
 
 @router.get("/listings/{listing_id}", response_model=Listing)
-async def get_listing(listing_id: UUID, uow: ReadUoWDep) -> Listing:
-    listing = await uow.listings.get_listing(listing_id)
-    if listing is None:
-        raise EntityNotFoundError(f"Listing {listing_id} not found")
-    return listing
+async def get_listing(listing_id: UUID, svc: CurationSvcDep) -> Listing:
+    return await svc.get_listing(listing_id)
 
 
 @router.patch("/listings/{listing_id}", response_model=Listing)
 async def update_listing(
     listing_id: UUID,
     payload: ListingUpdateRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> Listing:
-    return await uow.listings.update_listing(listing_id, payload)
+    return await svc.update_listing(listing_id, payload.to_domain())
 
 
 @router.post(
@@ -102,18 +92,18 @@ async def update_listing(
 async def set_primary_listing(
     instrument_id: UUID,
     listing_id: UUID,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> Listing:
-    return await uow.listings.set_primary_listing(instrument_id, listing_id)
+    return await svc.set_primary_listing(instrument_id, listing_id)
 
 
 @router.post("/listings/{listing_id}/delist", response_model=Listing)
 async def delist_listing(
     listing_id: UUID,
     payload: ListingDelistRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> Listing:
-    return await uow.listings.delist_listing(
+    return await svc.delist_listing(
         listing_id,
         payload.delisted_date,
         payload.reason,
@@ -125,25 +115,18 @@ async def delist_listing(
 @router.get("/listings/{listing_id}/tickers", response_model=list[ListingTicker])
 async def list_listing_tickers(
     listing_id: UUID,
-    uow: ReadUoWDep,
+    svc: CurationSvcDep,
     as_of: Annotated[
         date | None,
         Query(description="Filter to tickers active on YYYY-MM-DD."),
     ] = None,
 ) -> list[ListingTicker]:
-    if await uow.listings.get_listing(listing_id) is None:
-        raise EntityNotFoundError(f"Listing {listing_id} not found")
-    return await uow.listings.list_tickers(listing_id, as_of=as_of)
+    return await svc.list_listing_tickers(listing_id, as_of=as_of)
 
 
 @router.get("/listings/{listing_id}/tickers/active", response_model=ListingTicker)
-async def get_active_listing_ticker(listing_id: UUID, uow: ReadUoWDep) -> ListingTicker:
-    if await uow.listings.get_listing(listing_id) is None:
-        raise EntityNotFoundError(f"Listing {listing_id} not found")
-    active = await uow.listings.get_active_ticker(listing_id)
-    if active is None:
-        raise EntityNotFoundError(f"No active listing_ticker found for listing {listing_id}")
-    return active
+async def get_active_listing_ticker(listing_id: UUID, svc: CurationSvcDep) -> ListingTicker:
+    return await svc.get_active_listing_ticker(listing_id)
 
 
 @router.post(
@@ -154,9 +137,9 @@ async def get_active_listing_ticker(listing_id: UUID, uow: ReadUoWDep) -> Listin
 async def add_listing_ticker(
     listing_id: UUID,
     payload: ListingTickerCreateRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> ListingTicker:
-    return await uow.listings.add_listing_ticker(payload.to_domain(listing_id))
+    return await svc.add_listing_ticker(payload.to_domain(listing_id))
 
 
 @router.post(
@@ -166,9 +149,9 @@ async def add_listing_ticker(
 async def transition_listing_ticker(
     listing_id: UUID,
     payload: ListingTickerTransitionRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> TemporalTransitionResult[ListingTicker]:
-    return await uow.listings.transition_listing_ticker(
+    return await svc.transition_listing_ticker(
         listing_id,
         payload.to_domain(),
         require_active=payload.require_active,
@@ -179,24 +162,22 @@ async def transition_listing_ticker(
 async def close_active_listing_ticker(
     listing_id: UUID,
     payload: CloseIntervalRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> ListingTicker:
-    return await uow.listings.close_active_listing_ticker(listing_id, payload.valid_to)
+    return await svc.close_active_listing_ticker(listing_id, payload.valid_to)
 
 
 @router.get("/listings/{listing_id}/identifiers", response_model=list[ListingIdentifier])
 async def list_listing_identifiers(
     listing_id: UUID,
-    uow: ReadUoWDep,
+    svc: CurationSvcDep,
     identifier_type: Annotated[CaseInsensitiveListingIdentifierType | None, Query()] = None,
     as_of: Annotated[
         date | None,
         Query(description="Filter to listing identifiers active on YYYY-MM-DD."),
     ] = None,
 ) -> list[ListingIdentifier]:
-    if await uow.listings.get_listing(listing_id) is None:
-        raise EntityNotFoundError(f"Listing {listing_id} not found")
-    return await uow.listing_identifiers.list_listing_identifiers(
+    return await svc.list_listing_identifiers(
         listing_id,
         identifier_type=identifier_type,
         as_of=as_of,
@@ -211,11 +192,9 @@ async def list_listing_identifiers(
 async def add_listing_identifier(
     listing_id: UUID,
     payload: ListingIdentifierCreateRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> ListingIdentifier:
-    if await uow.listings.get_listing(listing_id) is None:
-        raise EntityNotFoundError(f"Listing {listing_id} not found")
-    return await uow.listing_identifiers.add_listing_identifier(payload.to_domain(listing_id))
+    return await svc.add_listing_identifier(payload.to_domain(listing_id))
 
 
 @router.post(
@@ -225,9 +204,9 @@ async def add_listing_identifier(
 async def transition_listing_identifier(
     listing_id: UUID,
     payload: ListingIdentifierTransitionRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> TemporalTransitionResult[ListingIdentifier]:
-    return await uow.listing_identifiers.transition_listing_identifier(
+    return await svc.transition_listing_identifier(
         listing_id,
         payload.to_domain(),
         require_active=payload.require_active,
@@ -241,9 +220,9 @@ async def transition_listing_identifier(
 async def close_active_listing_identifier(
     listing_id: UUID,
     payload: CloseActiveListingIdentifierRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> ListingIdentifier:
-    return await uow.listing_identifiers.close_active_listing_identifier(
+    return await svc.close_active_listing_identifier(
         listing_id,
         payload.identifier_type,
         payload.valid_to,
@@ -257,9 +236,9 @@ async def close_active_listing_identifier(
 async def close_listing_identifier(
     listing_identifier_id: UUID,
     payload: CloseIntervalRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> ListingIdentifier:
-    return await uow.listing_identifiers.close_listing_identifier(
+    return await svc.close_listing_identifier(
         listing_identifier_id,
         payload.valid_to,
     )

@@ -7,7 +7,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from sw.api.dependencies import AsOfDateDep, UniverseFilterDep, UniverseSvcDep
+from sw.api.dependencies.common import AsOfDateDep
+from sw.api.dependencies.security_master import UniverseFilterDep, UniverseSvcDep
 from sw.security_master.application.dto import (
     UniverseDiff,
     UniverseRangeMember,

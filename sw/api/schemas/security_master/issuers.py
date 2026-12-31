@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
 from uuid import UUID
 
-from pydantic import ConfigDict
-
-from sw.api.schemas.common import ApiRequestModel, TemporalRequestModel
+from sw.api.schemas.common import (
+    ApiPatchModel,
+    ApiRequestModel,
+    ApiResponseModel,
+    TemporalRequestModel,
+    TemporalTransitionRequestModel,
+)
 from sw.security_master.domain.enums import IssuerStatus
-from sw.security_master.domain.models.base import DomainModel, NonEmptyStr, UpperCodeStr
+from sw.security_master.domain.models.base import NonEmptyStr, UpperCodeStr
 from sw.security_master.domain.models.issuer import (
     Issuer,
     IssuerCreate,
@@ -50,17 +55,23 @@ class IssuerWithHistoryCreateRequest(ApiRequestModel):
     history: IssuerHistoryCreateRequest
 
 
-class IssuerUpdateRequest(IssuerUpdate):
+class IssuerUpdateRequest(ApiPatchModel):
     """Strict PATCH schema for reference.issuer."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    _non_nullable_fields: ClassVar[frozenset[str]] = frozenset({"status"})
+
+    status: IssuerStatus | None = None
+
+    def to_domain(self) -> IssuerUpdate:
+        return IssuerUpdate.model_validate(self.model_dump(exclude_unset=True))
 
 
-class IssuerHistoryTransitionRequest(IssuerHistoryTransition):
+class IssuerHistoryTransitionRequest(TemporalTransitionRequestModel):
     """Strict transition schema for reference.issuer_history."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    require_active: bool = False
+    legal_name: NonEmptyStr
+    cik: NonEmptyStr | None = None
+    country: UpperCodeStr | None = None
 
     def to_domain(self) -> IssuerHistoryTransition:
         return IssuerHistoryTransition.model_validate(
@@ -68,7 +79,7 @@ class IssuerHistoryTransitionRequest(IssuerHistoryTransition):
         )
 
 
-class IssuerWithHistoryResponse(DomainModel):
+class IssuerWithHistoryResponse(ApiResponseModel):
     """Response bundle for atomic issuer + initial issuer_history creation."""
 
     issuer: Issuer

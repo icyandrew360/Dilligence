@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query
 
-from sw.api.dependencies import CorporateActionSvcDep, ReadUoWDep, UoWDep
+from sw.api.dependencies.security_master import CorporateActionSvcDep
 from sw.api.schemas.security_master.corporate_actions import (
     CorporateActionApplyRequest,
     CorporateActionReplayRequest,
@@ -30,12 +30,10 @@ router = APIRouter(prefix="/corporate-actions", tags=["corporate-actions"])
 @router.post("/apply", response_model=CorporateActionOutcome)
 async def apply_corporate_action(
     payload: CorporateActionApplyRequest,
-    uow: UoWDep,
     svc: CorporateActionSvcDep,
 ) -> CorporateActionOutcome:
     """Apply a single corporate action atomically with ledger idempotency."""
-    return await svc.apply_single_in_uow(
-        uow,
+    return await svc.apply_single(
         payload.event,
         options=payload.to_options(),
     )
@@ -44,12 +42,10 @@ async def apply_corporate_action(
 @router.post("/replay", response_model=CorporateActionReplaySummary)
 async def replay_corporate_actions(
     payload: CorporateActionReplayRequest,
-    uow: UoWDep,
     svc: CorporateActionSvcDep,
 ) -> CorporateActionReplaySummary:
     """Chronologically plan and execute a batch of corporate action events."""
-    return await svc.replay_batch_in_uow(
-        uow,
+    return await svc.replay_batch(
         payload.events,
         as_of_date=payload.as_of_date,
         options=payload.to_options(),
@@ -59,7 +55,6 @@ async def replay_corporate_actions(
 
 @router.get("/events", response_model=list[CorporateActionLedgerRecord])
 async def list_corporate_action_events(
-    uow: ReadUoWDep,
     svc: CorporateActionSvcDep,
     source: Annotated[str | None, Query()] = None,
     status: Annotated[CorporateActionStatus | None, Query()] = None,
@@ -73,8 +68,7 @@ async def list_corporate_action_events(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[CorporateActionLedgerRecord]:
     """List corporate action ledger events with optional entity, date, and status filters."""
-    return await svc.list_events_in_uow(
-        uow,
+    return await svc.list_events(
         source=source,
         status=status,
         action_type=action_type,
@@ -91,8 +85,7 @@ async def list_corporate_action_events(
 @router.get("/events/{event_id}", response_model=CorporateActionLedgerRecord)
 async def get_corporate_action_event(
     event_id: UUID,
-    uow: ReadUoWDep,
     svc: CorporateActionSvcDep,
 ) -> CorporateActionLedgerRecord:
     """Retrieve one corporate action ledger event and its affected entities."""
-    return await svc.get_event_in_uow(uow, event_id)
+    return await svc.get_event(event_id)

@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, status
 
-from sw.api.dependencies import ReadUoWDep, UoWDep
+from sw.api.dependencies.security_master import CurationSvcDep
 from sw.api.schemas.common import CloseIntervalRequest
 from sw.api.schemas.security_master.common import CaseInsensitiveSecurityIdentifierType
 from sw.api.schemas.security_master.instruments import (
@@ -18,7 +18,6 @@ from sw.api.schemas.security_master.instruments import (
     SecurityIdentifierCreateRequest,
     SecurityIdentifierTransitionRequest,
 )
-from sw.security_master.domain.exceptions import EntityNotFoundError
 from sw.security_master.domain.models.base import TemporalTransitionResult
 from sw.security_master.domain.models.identifier import SecurityIdentifier
 from sw.security_master.domain.models.instrument import Instrument
@@ -34,38 +33,31 @@ router = APIRouter(tags=["instruments"])
 async def create_instrument(
     issuer_id: UUID,
     payload: InstrumentCreateRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> Instrument:
-    if await uow.issuers.get_issuer(issuer_id) is None:
-        raise EntityNotFoundError(f"Issuer {issuer_id} not found")
-    return await uow.instruments.create_instrument(
+    return await svc.create_instrument(
         payload.to_domain(issuer_id),
         replace_primary=payload.replace_primary,
     )
 
 
 @router.get("/issuers/{issuer_id}/instruments", response_model=list[Instrument])
-async def list_instruments_by_issuer(issuer_id: UUID, uow: ReadUoWDep) -> list[Instrument]:
-    if await uow.issuers.get_issuer(issuer_id) is None:
-        raise EntityNotFoundError(f"Issuer {issuer_id} not found")
-    return await uow.instruments.list_by_issuer(issuer_id)
+async def list_instruments_by_issuer(issuer_id: UUID, svc: CurationSvcDep) -> list[Instrument]:
+    return await svc.list_instruments_by_issuer(issuer_id)
 
 
 @router.get("/instruments/{instrument_id}", response_model=Instrument)
-async def get_instrument(instrument_id: UUID, uow: ReadUoWDep) -> Instrument:
-    instrument = await uow.instruments.get_instrument(instrument_id)
-    if instrument is None:
-        raise EntityNotFoundError(f"Instrument {instrument_id} not found")
-    return instrument
+async def get_instrument(instrument_id: UUID, svc: CurationSvcDep) -> Instrument:
+    return await svc.get_instrument(instrument_id)
 
 
 @router.patch("/instruments/{instrument_id}", response_model=Instrument)
 async def update_instrument(
     instrument_id: UUID,
     payload: InstrumentUpdateRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> Instrument:
-    return await uow.instruments.update_instrument(instrument_id, payload)
+    return await svc.update_instrument(instrument_id, payload.to_domain())
 
 
 @router.post(
@@ -75,9 +67,9 @@ async def update_instrument(
 async def set_primary_instrument(
     issuer_id: UUID,
     instrument_id: UUID,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> Instrument:
-    return await uow.instruments.set_primary_instrument(issuer_id, instrument_id)
+    return await svc.set_primary_instrument(issuer_id, instrument_id)
 
 
 @router.get(
@@ -86,16 +78,14 @@ async def set_primary_instrument(
 )
 async def list_security_identifiers(
     instrument_id: UUID,
-    uow: ReadUoWDep,
+    svc: CurationSvcDep,
     identifier_type: Annotated[CaseInsensitiveSecurityIdentifierType | None, Query()] = None,
     as_of: Annotated[
         date | None,
         Query(description="Filter to identifiers active on YYYY-MM-DD."),
     ] = None,
 ) -> list[SecurityIdentifier]:
-    if await uow.instruments.get_instrument(instrument_id) is None:
-        raise EntityNotFoundError(f"Instrument {instrument_id} not found")
-    return await uow.security_identifiers.list_security_identifiers(
+    return await svc.list_security_identifiers(
         instrument_id,
         identifier_type=identifier_type,
         as_of=as_of,
@@ -110,11 +100,9 @@ async def list_security_identifiers(
 async def add_security_identifier(
     instrument_id: UUID,
     payload: SecurityIdentifierCreateRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> SecurityIdentifier:
-    if await uow.instruments.get_instrument(instrument_id) is None:
-        raise EntityNotFoundError(f"Instrument {instrument_id} not found")
-    return await uow.security_identifiers.add_security_identifier(payload.to_domain(instrument_id))
+    return await svc.add_security_identifier(payload.to_domain(instrument_id))
 
 
 @router.post(
@@ -124,9 +112,9 @@ async def add_security_identifier(
 async def transition_security_identifier(
     instrument_id: UUID,
     payload: SecurityIdentifierTransitionRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> TemporalTransitionResult[SecurityIdentifier]:
-    return await uow.security_identifiers.transition_security_identifier(
+    return await svc.transition_security_identifier(
         instrument_id,
         payload.to_domain(),
         require_active=payload.require_active,
@@ -140,9 +128,9 @@ async def transition_security_identifier(
 async def close_active_security_identifier(
     instrument_id: UUID,
     payload: CloseActiveSecurityIdentifierRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> SecurityIdentifier:
-    return await uow.security_identifiers.close_active_security_identifier(
+    return await svc.close_active_security_identifier(
         instrument_id,
         payload.identifier_type,
         payload.valid_to,
@@ -157,6 +145,6 @@ async def close_active_security_identifier(
 async def close_security_identifier(
     identifier_id: UUID,
     payload: CloseIntervalRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> SecurityIdentifier:
-    return await uow.security_identifiers.close_security_identifier(identifier_id, payload.valid_to)
+    return await svc.close_security_identifier(identifier_id, payload.valid_to)

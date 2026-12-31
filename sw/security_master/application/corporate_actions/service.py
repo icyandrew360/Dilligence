@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import date
+from typing import Any, Self
 from uuid import UUID
 
 from sw.core.audit.enums import IngestionMode, IngestionScope
@@ -29,7 +30,11 @@ from sw.security_master.domain.models.corporate_action import (
     CorporateActionOutcome,
 )
 from sw.security_master.domain.policies.ca_planner import CorporateActionPlanner
-from sw.security_master.persistence.unit_of_work import SecurityMasterUnitOfWork
+from sw.security_master.persistence.unit_of_work import (
+    SecurityMasterUnitOfWork,
+    open_read_uow,
+    open_write_uow,
+)
 
 
 class CorporateActionApplicationService:
@@ -41,23 +46,92 @@ class CorporateActionApplicationService:
         self,
         postgres: PostgresClient | None = None,
         *,
+        uow: SecurityMasterUnitOfWork | None = None,
+        conn: Any | None = None,
+        timeout: float = 5.0,
+        statement_timeout_ms: int | None = None,
         executor: CorporateActionLedgerExecutor | None = None,
         batch_runner: CorporateActionBatchRunner | None = None,
         planner: CorporateActionPlanner | None = None,
     ) -> None:
+        if sum(x is not None for x in (postgres, uow, conn)) > 1:
+            raise ValueError("Provide at most one of 'postgres', 'uow', or 'conn'")
         self._postgres = postgres
+        self._external_uow = uow
+        self._external_conn = conn
+        self._timeout = timeout
+        self._statement_timeout_ms = statement_timeout_ms
         self._executor = executor or CorporateActionLedgerExecutor()
         self._batch_runner = batch_runner or CorporateActionBatchRunner(
             executor=self._executor,
             planner=planner,
         )
 
-    def _require_postgres(self) -> PostgresClient:
-        if self._postgres is None:
+    @classmethod
+    def from_uow(
+        cls,
+        uow: SecurityMasterUnitOfWork,
+        *,
+        executor: CorporateActionLedgerExecutor | None = None,
+        batch_runner: CorporateActionBatchRunner | None = None,
+        planner: CorporateActionPlanner | None = None,
+    ) -> Self:
+        """Bind the service to an active SecurityMasterUnitOfWork."""
+        return cls(
+            uow=uow,
+            executor=executor,
+            batch_runner=batch_runner,
+            planner=planner,
+        )
+
+    @classmethod
+    def from_connection(
+        cls,
+        conn: Any,
+        *,
+        executor: CorporateActionLedgerExecutor | None = None,
+        batch_runner: CorporateActionBatchRunner | None = None,
+        planner: CorporateActionPlanner | None = None,
+    ) -> Self:
+        """Bind the service to an existing caller-managed database connection."""
+        return cls(
+            conn=conn,
+            executor=executor,
+            batch_runner=batch_runner,
+            planner=planner,
+        )
+
+    def _require_backend(self) -> None:
+        if (
+            self._postgres is None
+            and self._external_uow is None
+            and self._external_conn is None
+        ):
             raise RuntimeError(
-                "PostgresClient is required for pool-backed CorporateActionApplicationService calls"
+                "A PostgresClient, connection, or UnitOfWork is required for "
+                "CorporateActionApplicationService calls"
             )
-        return self._postgres
+
+    def _read_uow(self, *, repeatable_read: bool = True) -> Any:
+        self._require_backend()
+        return open_read_uow(
+            postgres=self._postgres,
+            uow=self._external_uow,
+            conn=self._external_conn,
+            timeout=self._timeout,
+            repeatable_read=repeatable_read,
+            statement_timeout_ms=self._statement_timeout_ms,
+        )
+
+    def _write_uow(self) -> Any:
+        self._require_backend()
+        return open_write_uow(
+            postgres=self._postgres,
+            uow=self._external_uow,
+            conn=self._external_conn,
+            timeout=self._timeout,
+            statement_timeout_ms=self._statement_timeout_ms,
+        )
 
     # ------------------------------------------------------------------
     # Single-event application
@@ -89,8 +163,8 @@ class CorporateActionApplicationService:
         raw_artifact_id: UUID | None = None,
         run_id: UUID | None = None,
     ) -> CorporateActionOutcome:
-        """Apply one corporate action atomically in a fresh pool-backed transaction."""
-        async with SecurityMasterUnitOfWork(self._require_postgres()) as uow:
+        """Apply one corporate action atomically in a managed transaction."""
+        async with self._write_uow() as uow:
             return await self._executor.apply_single_in_uow(
                 uow,
                 event,
@@ -143,20 +217,34 @@ class CorporateActionApplicationService:
         artifact_id_by_event_key: Mapping[tuple[str, str], UUID] | None = None,
         pre_quarantine: Sequence[QuarantineEvent] = (),
     ) -> CorporateActionReplaySummary:
-        """Plan and execute a batch of corporate actions over a pool-backed PostgresClient."""
-        return await self._batch_runner.replay_with_pool(
-            self._require_postgres(),
-            events,
-            run_id=run_id,
-            mode=mode,
-            scope=scope,
-            as_of_date=as_of_date,
-            options=options,
-            atomic_batch=atomic_batch,
-            raw_artifact_id=raw_artifact_id,
-            artifact_id_by_event_key=artifact_id_by_event_key,
-            pre_quarantine=pre_quarantine,
-        )
+        """Plan and execute a batch of corporate actions over a pool, connection, or UoW."""
+        self._require_backend()
+        if self._postgres is not None:
+            return await self._batch_runner.replay_with_pool(
+                self._postgres,
+                events,
+                run_id=run_id,
+                mode=mode,
+                scope=scope,
+                as_of_date=as_of_date,
+                options=options,
+                atomic_batch=atomic_batch,
+                raw_artifact_id=raw_artifact_id,
+                artifact_id_by_event_key=artifact_id_by_event_key,
+                pre_quarantine=pre_quarantine,
+            )
+        async with self._write_uow() as uow:
+            return await self._batch_runner.replay_in_uow(
+                uow,
+                events,
+                mode=mode,
+                scope=scope,
+                as_of_date=as_of_date,
+                options=options,
+                atomic_batch=atomic_batch,
+                raw_artifact_id=raw_artifact_id,
+                artifact_id_by_event_key=artifact_id_by_event_key,
+            )
 
     # ------------------------------------------------------------------
     # Ledger read queries
@@ -205,12 +293,8 @@ class CorporateActionApplicationService:
         limit: int = 100,
         offset: int = 0,
     ) -> list[CorporateActionLedgerRecord]:
-        """List corporate action ledger records in a pool-backed read-only transaction."""
-        async with SecurityMasterUnitOfWork(
-            self._require_postgres(),
-            read_only=True,
-            repeatable_read=True,
-        ) as uow:
+        """List corporate action ledger records in a managed read-only transaction."""
+        async with self._read_uow() as uow:
             return await self.list_events_in_uow(
                 uow,
                 source=source,
@@ -237,10 +321,6 @@ class CorporateActionApplicationService:
         return record
 
     async def get_event(self, event_id: UUID) -> CorporateActionLedgerRecord:
-        """Retrieve a single corporate action ledger record in a pool-backed read-only UoW."""
-        async with SecurityMasterUnitOfWork(
-            self._require_postgres(),
-            read_only=True,
-            repeatable_read=True,
-        ) as uow:
+        """Retrieve a single corporate action ledger record in a managed read-only transaction."""
+        async with self._read_uow() as uow:
             return await self.get_event_in_uow(uow, event_id)

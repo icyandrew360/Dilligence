@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from fastapi import APIRouter, Response, status
 
-from fastapi import APIRouter, Depends, Response, status
-
+from sw.api.dependencies.common import DatabaseDep
 from sw.api.schemas.common import HealthResponse
-from sw.core.database import DatabaseManager, get_db
 
 router = APIRouter(tags=["health"])
 
@@ -24,7 +22,7 @@ router = APIRouter(tags=["health"])
 )
 async def health_check(
     response: Response,
-    manager: Annotated[DatabaseManager, Depends(get_db)],
+    manager: DatabaseDep,
 ) -> HealthResponse:
     report = HealthResponse.model_validate(await manager.health())
     if report.status != "ok":

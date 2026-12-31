@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import ClassVar
 from uuid import UUID
 
-from pydantic import ConfigDict, model_validator
+from pydantic import model_validator
 
-from sw.api.schemas.common import ApiRequestModel, TemporalRequestModel
+from sw.api.schemas.common import (
+    ApiPatchModel,
+    ApiRequestModel,
+    ApiResponseModel,
+    TemporalRequestModel,
+    TemporalTransitionRequestModel,
+)
 from sw.api.schemas.security_master.common import CaseInsensitiveListingIdentifierType
 from sw.security_master.domain.enums import DelistingReason, ListingStatus
-from sw.security_master.domain.models.base import DomainModel, UpperCodeStr
+from sw.security_master.domain.models.base import UpperCodeStr
 from sw.security_master.domain.models.identifier import (
     ListingIdentifierCreate,
     ListingIdentifierTransition,
@@ -53,14 +60,7 @@ class ListingCreateRequest(ApiRequestModel):
     def to_domain(self, instrument_id: UUID) -> ListingCreate:
         return ListingCreate.model_validate(
             {
-                **self.model_dump(
-                    exclude={
-                        "replace_primary",
-                        "ticker",
-                        "ticker_valid_from",
-                        "ticker_valid_to",
-                    }
-                ),
+                **self.model_dump(exclude={"replace_primary"}),
                 "instrument_id": instrument_id,
             }
         )
@@ -85,18 +85,58 @@ class ListingWithTickerCreateRequest(ListingCreateRequest):
             )
         return self
 
+    def to_domain(self, instrument_id: UUID) -> ListingCreate:
+        return ListingCreate.model_validate(
+            {
+                **self.model_dump(
+                    exclude={
+                        "replace_primary",
+                        "ticker",
+                        "ticker_valid_from",
+                        "ticker_valid_to",
+                    }
+                ),
+                "instrument_id": instrument_id,
+            }
+        )
 
-class ListingWithTickerResponse(DomainModel):
+
+class ListingWithTickerResponse(ApiResponseModel):
     """Response bundle for atomic listing + initial ticker creation."""
 
     listing: Listing
     ticker: ListingTicker
 
 
-class ListingUpdateRequest(ListingUpdate):
+class ListingUpdateRequest(ApiPatchModel):
     """Strict PATCH schema for reference.listing."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    _non_nullable_fields: ClassVar[frozenset[str]] = frozenset(
+        {"currency", "is_primary", "status"}
+    )
+
+    currency: UpperCodeStr | None = None
+    is_primary: bool | None = None
+    status: ListingStatus | None = None
+    listed_date: date | None = None
+    delisted_date: date | None = None
+    delisting_reason: DelistingReason | None = None
+
+    @model_validator(mode="after")
+    def _validate_listing_dates(self) -> ListingUpdateRequest:
+        if (
+            self.listed_date is not None
+            and self.delisted_date is not None
+            and self.listed_date > self.delisted_date
+        ):
+            raise ValueError(
+                f"listed_date ({self.listed_date}) cannot be after "
+                f"delisted_date ({self.delisted_date})"
+            )
+        return self
+
+    def to_domain(self) -> ListingUpdate:
+        return ListingUpdate.model_validate(self.model_dump(exclude_unset=True))
 
 
 class ListingDelistRequest(ApiRequestModel):
@@ -117,11 +157,10 @@ class ListingTickerCreateRequest(TemporalRequestModel):
         return ListingTickerCreate.model_validate({**self.model_dump(), "listing_id": listing_id})
 
 
-class ListingTickerTransitionRequest(ListingTickerTransition):
+class ListingTickerTransitionRequest(TemporalTransitionRequestModel):
     """Strict transition schema for reference.listing_ticker."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    require_active: bool = False
+    ticker: UpperCodeStr
 
     def to_domain(self) -> ListingTickerTransition:
         return ListingTickerTransition.model_validate(
@@ -141,12 +180,11 @@ class ListingIdentifierCreateRequest(TemporalRequestModel):
         )
 
 
-class ListingIdentifierTransitionRequest(ListingIdentifierTransition):
+class ListingIdentifierTransitionRequest(TemporalTransitionRequestModel):
     """Strict transition schema for reference.listing_identifier."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     identifier_type: CaseInsensitiveListingIdentifierType
-    require_active: bool = False
+    identifier_value: UpperCodeStr
 
     def to_domain(self) -> ListingIdentifierTransition:
         return ListingIdentifierTransition.model_validate(

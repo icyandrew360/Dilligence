@@ -3,19 +3,29 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import ClassVar
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict
+from pydantic import AwareDatetime
 
-from sw.api.schemas.common import ApiRequestModel
-from sw.security_master.domain.models.base import DomainModel, NonEmptyStr, UpperCodeStr
+from sw.api.schemas.common import ApiPatchModel, ApiRequestModel, ApiResponseModel
+from sw.security_master.domain.models.base import NonEmptyStr, UpperCodeStr
 from sw.security_master.domain.models.filing import Filing, FilingCreate, FilingUpdate
 
 
-class FilingCreateRequest(FilingCreate):
+class FilingCreateRequest(ApiRequestModel):
     """Strict POST schema for reference.filing."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    issuer_id: UUID
+    accession_number: NonEmptyStr
+    filing_type: UpperCodeStr
+    period_end_date: date | None = None
+    filing_date: date
+    accepted_at: AwareDatetime
+    source_url: NonEmptyStr | None = None
+
+    def to_domain(self) -> FilingCreate:
+        return FilingCreate.model_validate(self.model_dump())
 
 
 class FilingUpsertRequest(ApiRequestModel):
@@ -34,13 +44,24 @@ class FilingUpsertRequest(ApiRequestModel):
         )
 
 
-class FilingUpdateRequest(FilingUpdate):
+class FilingUpdateRequest(ApiPatchModel):
     """Strict PATCH schema for reference.filing."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    _non_nullable_fields: ClassVar[frozenset[str]] = frozenset(
+        {"filing_type", "filing_date", "accepted_at"}
+    )
+
+    filing_type: UpperCodeStr | None = None
+    period_end_date: date | None = None
+    filing_date: date | None = None
+    accepted_at: AwareDatetime | None = None
+    source_url: NonEmptyStr | None = None
+
+    def to_domain(self) -> FilingUpdate:
+        return FilingUpdate.model_validate(self.model_dump(exclude_unset=True))
 
 
-class FilingUpsertResponse(DomainModel):
+class FilingUpsertResponse(ApiResponseModel):
     """Response bundle reporting the upserted filing and whether it was newly created."""
 
     filing: Filing

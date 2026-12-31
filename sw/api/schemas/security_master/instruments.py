@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import ClassVar
 from uuid import UUID
 
-from pydantic import ConfigDict
+from pydantic import model_validator
 
-from sw.api.schemas.common import ApiRequestModel, TemporalRequestModel
+from sw.api.schemas.common import (
+    ApiPatchModel,
+    ApiRequestModel,
+    TemporalRequestModel,
+    TemporalTransitionRequestModel,
+)
 from sw.api.schemas.security_master.common import CaseInsensitiveSecurityIdentifierType
 from sw.security_master.domain.enums import InstrumentStatus, SecurityType
 from sw.security_master.domain.models.base import NonEmptyStr, UpperCodeStr
@@ -34,10 +40,21 @@ class InstrumentCreateRequest(ApiRequestModel):
         )
 
 
-class InstrumentUpdateRequest(InstrumentUpdate):
+class InstrumentUpdateRequest(ApiPatchModel):
     """Strict PATCH schema for reference.instrument."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    _non_nullable_fields: ClassVar[frozenset[str]] = frozenset(
+        {"security_type", "is_primary", "status"}
+    )
+
+    security_type: SecurityType | None = None
+    share_class: NonEmptyStr | None = None
+    share_class_figi: UpperCodeStr | None = None
+    is_primary: bool | None = None
+    status: InstrumentStatus | None = None
+
+    def to_domain(self) -> InstrumentUpdate:
+        return InstrumentUpdate.model_validate(self.model_dump(exclude_unset=True))
 
 
 class SecurityIdentifierCreateRequest(TemporalRequestModel):
@@ -52,12 +69,21 @@ class SecurityIdentifierCreateRequest(TemporalRequestModel):
         )
 
 
-class SecurityIdentifierTransitionRequest(SecurityIdentifierTransition):
+class SecurityIdentifierTransitionRequest(TemporalTransitionRequestModel):
     """Strict transition schema for instrument-level security identifiers."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
     identifier_type: CaseInsensitiveSecurityIdentifierType
-    require_active: bool = False
+    identifier_value: UpperCodeStr
+    previous_identifier_id: UUID | None = None
+    previous_value: UpperCodeStr | None = None
+
+    @model_validator(mode="after")
+    def _validate_previous_selector(self) -> SecurityIdentifierTransitionRequest:
+        if self.previous_identifier_id is not None and self.previous_value is not None:
+            raise ValueError(
+                "Specify at most one of previous_identifier_id or previous_value"
+            )
+        return self
 
     def to_domain(self) -> SecurityIdentifierTransition:
         return SecurityIdentifierTransition.model_validate(

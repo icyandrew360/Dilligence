@@ -14,14 +14,17 @@ import pytest
 from fastapi import Depends, FastAPI, Query
 from pydantic import BaseModel
 
-import sw.api.dependencies as api_deps
-from sw.api.dependencies import (
-    get_universe_filter,
-    parse_filing_as_of,
-    resolve_as_of_date,
+import sw.api.dependencies.common as common_deps
+from sw.api.dependencies.common import resolve_as_of_date
+from sw.api.dependencies.security_master import get_universe_filter, parse_filing_as_of
+from sw.api.errors import (
+    PROBLEM_MEDIA_TYPE,
+    DomainErrorRegistration,
+    ProblemSpec,
+    register_exception_handlers,
 )
-from sw.api.errors import PROBLEM_MEDIA_TYPE, register_exception_handlers
 from sw.api.middleware import RequestContextMiddleware
+from sw.api.routes.security_master import SECURITY_MASTER_ERROR_REGISTRATION
 from sw.core.database.errors import DatabaseUnavailableError, QueryTimeoutError
 from sw.security_master.application.dto import ResolvedSecurity, UniverseFilter
 from sw.security_master.domain.enums import SecurityType, UniverseGrain
@@ -46,7 +49,10 @@ class _StrictModel(BaseModel):
 def _build_error_test_app() -> FastAPI:
     app = FastAPI()
     app.add_middleware(RequestContextMiddleware)
-    register_exception_handlers(app)
+    register_exception_handlers(
+        app,
+        domain_mappers=(SECURITY_MASTER_ERROR_REGISTRATION,),
+    )
 
     @app.get("/err/not-found")
     async def err_not_found() -> None:
@@ -341,9 +347,69 @@ def test_resolve_as_of_date_uses_clock_deterministically(
         def now(cls, tz: object = None) -> _FixedDateTime:
             return cls(2025, 6, 15, 23, 59, 59, tzinfo=UTC)
 
-    monkeypatch.setattr(api_deps, "datetime", _FixedDateTime)
+    monkeypatch.setattr(common_deps, "datetime", _FixedDateTime)
     assert resolve_as_of_date(date(2024, 6, 15)) == date(2024, 6, 15)
     assert resolve_as_of_date(None) == date(2025, 6, 15)
+
+
+async def test_pluggable_domain_error_registration_supports_arbitrary_domains(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class _CustomDomainError(Exception):
+        pass
+
+    class _KnownCustomError(_CustomDomainError):
+        pass
+
+    def _map_custom(exc: _CustomDomainError) -> ProblemSpec | None:
+        if isinstance(exc, _KnownCustomError):
+            return ProblemSpec(
+                status_code=409,
+                title="Conflict",
+                code="custom_conflict",
+                detail=str(exc),
+            )
+        return None
+
+    app = FastAPI()
+    app.add_middleware(RequestContextMiddleware)
+    register_exception_handlers(
+        app,
+        domain_mappers=(
+            DomainErrorRegistration(
+                base_exception=_CustomDomainError,
+                mapper=_map_custom,
+                fallback_code="custom_domain_error",
+            ),
+        ),
+    )
+
+    @app.get("/custom/known")
+    async def custom_known() -> None:
+        raise _KnownCustomError("custom conflict detected")
+
+    @app.get("/custom/unknown")
+    async def custom_unknown() -> None:
+        raise _CustomDomainError("secret internal detail")
+
+    with caplog.at_level(logging.ERROR, logger="sw.api.errors"):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as async_client:
+            known = await async_client.get("/custom/known")
+            unknown = await async_client.get("/custom/unknown")
+
+    assert known.status_code == 409
+    assert known.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+    assert known.json()["code"] == "custom_conflict"
+    assert known.json()["detail"] == "custom conflict detected"
+
+    assert unknown.status_code == 500
+    assert unknown.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+    assert unknown.json()["code"] == "custom_domain_error"
+    assert "secret" not in unknown.json()["detail"]
+    assert any("Unhandled _CustomDomainError" in rec.message for rec in caplog.records)
 
 
 def test_parse_filing_as_of_variants() -> None:

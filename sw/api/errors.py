@@ -1,8 +1,10 @@
-"""Centralized RFC 9457 Problem Details exception handlers for the FastAPI app."""
+"""Domain-agnostic RFC 9457 Problem Details exception handlers and pluggable mapper registry."""
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Any
 
@@ -14,54 +16,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from sw.api.schemas.common import ProblemDetail
 from sw.core.database.errors import DB_UNAVAILABLE_EXCEPTIONS, QUERY_TIMEOUT_EXCEPTIONS
-from sw.security_master.domain.exceptions import (
-    AmbiguousResolutionError,
-    DomainConstraintError,
-    DuplicateEntityError,
-    EntityNotFoundError,
-    ForeignKeyViolationError,
-    InvalidQueryError,
-    SecurityMasterError,
-    TemporalOverlapError,
-    TemporalValidationError,
-)
 
 logger = logging.getLogger(__name__)
 
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 ERROR_URN_PREFIX = "urn:dilligence:error:"
 REQUEST_URN_PREFIX = "urn:dilligence:request:"
-
-_SECURITY_MASTER_ERROR_TABLE: tuple[tuple[type[SecurityMasterError], int, str, str], ...] = (
-    (EntityNotFoundError, status.HTTP_404_NOT_FOUND, "Not Found", "entity_not_found"),
-    (TemporalOverlapError, status.HTTP_409_CONFLICT, "Conflict", "temporal_overlap"),
-    (DuplicateEntityError, status.HTTP_409_CONFLICT, "Conflict", "duplicate_entity"),
-    (AmbiguousResolutionError, status.HTTP_409_CONFLICT, "Conflict", "ambiguous_resolution"),
-    (
-        TemporalValidationError,
-        status.HTTP_409_CONFLICT,
-        "Conflict",
-        "temporal_validation_error",
-    ),
-    (
-        ForeignKeyViolationError,
-        status.HTTP_409_CONFLICT,
-        "Conflict",
-        "foreign_key_violation",
-    ),
-    (
-        DomainConstraintError,
-        status.HTTP_422_UNPROCESSABLE_CONTENT,
-        "Unprocessable Entity",
-        "domain_constraint_violation",
-    ),
-    (
-        InvalidQueryError,
-        status.HTTP_422_UNPROCESSABLE_CONTENT,
-        "Unprocessable Entity",
-        "validation_error",
-    ),
-)
 
 _HTTP_STATUS_CODES: dict[int, str] = {
     status.HTTP_400_BAD_REQUEST: "bad_request",
@@ -78,6 +38,33 @@ _HTTP_STATUS_CODES: dict[int, str] = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class ProblemSpec:
+    """Declarative RFC 9457 Problem Details specification returned by domain exception mappers."""
+
+    status_code: int
+    title: str
+    code: str
+    detail: str
+    constraint: str | None = None
+    item_index: int | None = None
+    matches: list[Any] | None = None
+    errors: list[Any] | None = None
+    headers: dict[str, str] | None = None
+
+
+DomainErrorMapper = Callable[[Any], ProblemSpec | None]
+
+
+@dataclass(frozen=True, slots=True)
+class DomainErrorRegistration:
+    """Pluggable registration binding a domain base exception to its RFC 9457 mapper."""
+
+    base_exception: type[Exception]
+    mapper: DomainErrorMapper
+    fallback_code: str
+
+
 def _request_instance(request: Request) -> str:
     request_id = getattr(request.state, "request_id", None)
     if isinstance(request_id, str) and request_id:
@@ -85,71 +72,63 @@ def _request_instance(request: Request) -> str:
     return request.url.path
 
 
-def _problem_response(
+def build_problem_response(
     *,
     request: Request,
-    status_code: int,
-    title: str,
-    code: str,
-    detail: str,
-    constraint: str | None = None,
-    item_index: int | None = None,
-    matches: list[Any] | None = None,
-    errors: list[Any] | None = None,
-    headers: dict[str, str] | None = None,
+    spec: ProblemSpec,
 ) -> JSONResponse:
+    """Serialize a ProblemSpec into an RFC 9457 application/problem+json response."""
     payload = ProblemDetail(
-        type=f"{ERROR_URN_PREFIX}{code}",
-        title=title,
-        status=status_code,
-        detail=detail,
-        code=code,
+        type=f"{ERROR_URN_PREFIX}{spec.code}",
+        title=spec.title,
+        status=spec.status_code,
+        detail=spec.detail,
+        code=spec.code,
         instance=_request_instance(request),
-        constraint=constraint,
-        item_index=item_index,
-        matches=matches,
-        errors=errors,
+        constraint=spec.constraint,
+        item_index=spec.item_index,
+        matches=spec.matches,
+        errors=spec.errors,
     )
     return JSONResponse(
-        status_code=status_code,
+        status_code=spec.status_code,
         content=payload.model_dump(exclude_none=True),
         media_type=PROBLEM_MEDIA_TYPE,
-        headers=headers,
+        headers=spec.headers,
     )
 
 
-async def security_master_exception_handler(
-    request: Request,
-    exc: SecurityMasterError,
-) -> JSONResponse:
-    """Translate SecurityMasterError subclasses into deterministic RFC 9457 responses."""
-    for exc_type, status_code, title, code in _SECURITY_MASTER_ERROR_TABLE:
-        if isinstance(exc, exc_type):
-            matches = (
-                jsonable_encoder(list(exc.matches))
-                if isinstance(exc, AmbiguousResolutionError)
-                else None
-            )
-            item_index = exc.item_index if isinstance(exc, AmbiguousResolutionError) else None
-            return _problem_response(
-                request=request,
-                status_code=status_code,
-                title=title,
-                code=code,
-                detail=str(exc),
-                constraint=exc.constraint_name,
-                item_index=item_index,
-                matches=matches,
-            )
+def register_domain_error_mapper(
+    app: FastAPI,
+    registration: DomainErrorRegistration,
+) -> None:
+    """Attach a pluggable domain exception mapper onto a FastAPI application."""
 
-    logger.exception("Unhandled SecurityMasterError on %s %s", request.method, request.url.path)
-    return _problem_response(
-        request=request,
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        title="Internal Server Error",
-        code="security_master_error",
-        detail="An unexpected internal error occurred.",
-    )
+    async def _domain_exception_handler(
+        request: Request,
+        exc: Exception,
+    ) -> JSONResponse:
+        spec = registration.mapper(exc)
+        if spec is not None:
+            return build_problem_response(request=request, spec=spec)
+
+        logger.exception(
+            "Unhandled %s on %s %s",
+            type(exc).__name__,
+            request.method,
+            request.url.path,
+        )
+        return build_problem_response(
+            request=request,
+            spec=ProblemSpec(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                title="Internal Server Error",
+                code=registration.fallback_code,
+                detail="An unexpected internal error occurred.",
+            ),
+        )
+
+    app.add_exception_handler(registration.base_exception, _domain_exception_handler)
 
 
 async def request_validation_exception_handler(
@@ -168,13 +147,15 @@ async def request_validation_exception_handler(
         if isinstance(first_msg, str) and first_msg
         else "Request validation failed."
     )
-    return _problem_response(
+    return build_problem_response(
         request=request,
-        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        title="Unprocessable Entity",
-        code="validation_error",
-        detail=detail,
-        errors=encoded_errors,
+        spec=ProblemSpec(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            title="Unprocessable Entity",
+            code="validation_error",
+            detail=detail,
+            errors=encoded_errors,
+        ),
     )
 
 
@@ -189,13 +170,15 @@ async def http_exception_handler(
         title = "HTTP Error"
     code = _HTTP_STATUS_CODES.get(exc.status_code, f"http_{exc.status_code}")
     detail = str(exc.detail) if exc.detail is not None else title
-    return _problem_response(
+    return build_problem_response(
         request=request,
-        status_code=exc.status_code,
-        title=title,
-        code=code,
-        detail=detail,
-        headers=dict(exc.headers) if exc.headers else None,
+        spec=ProblemSpec(
+            status_code=exc.status_code,
+            title=title,
+            code=code,
+            detail=detail,
+            headers=dict(exc.headers) if exc.headers else None,
+        ),
     )
 
 
@@ -206,12 +189,14 @@ async def db_unavailable_exception_handler(
     """Translate database connectivity and pool exhaustion failures into RFC 9457 503."""
     _ = exc
     logger.exception("Database unavailable on %s %s", request.method, request.url.path)
-    return _problem_response(
+    return build_problem_response(
         request=request,
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        title="Service Unavailable",
-        code="service_unavailable",
-        detail="Database service is temporarily unavailable.",
+        spec=ProblemSpec(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            title="Service Unavailable",
+            code="service_unavailable",
+            detail="Database service is temporarily unavailable.",
+        ),
     )
 
 
@@ -219,20 +204,27 @@ async def query_timeout_exception_handler(
     request: Request,
     exc: Exception,
 ) -> JSONResponse:
-    """Translate PostgreSQL statement_timeout cancellations into RFC 9457 504."""
+    """Translate database statement_timeout cancellations into RFC 9457 504."""
     logger.warning("Database query timed out on %s %s: %s", request.method, request.url.path, exc)
-    return _problem_response(
+    return build_problem_response(
         request=request,
-        status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-        title="Gateway Timeout",
-        code="query_timeout",
-        detail="Database query exceeded the allowed statement timeout.",
+        spec=ProblemSpec(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            title="Gateway Timeout",
+            code="query_timeout",
+            detail="Database query exceeded the allowed statement timeout.",
+        ),
     )
 
 
-def register_exception_handlers(app: FastAPI) -> None:
-    """Attach all RFC 9457 exception handlers to a FastAPI application instance."""
-    app.add_exception_handler(SecurityMasterError, security_master_exception_handler)
+def register_exception_handlers(
+    app: FastAPI,
+    *,
+    domain_mappers: Sequence[DomainErrorRegistration] = (),
+) -> None:
+    """Attach core RFC 9457 exception handlers and any registered domain error mappers."""
+    for registration in domain_mappers:
+        register_domain_error_mapper(app, registration)
     app.add_exception_handler(RequestValidationError, request_validation_exception_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     for exc_cls in DB_UNAVAILABLE_EXCEPTIONS:

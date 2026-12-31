@@ -2,29 +2,43 @@
 
 from __future__ import annotations
 
-from pydantic import ConfigDict, Field
+from datetime import date
 
-from sw.api.schemas.common import ApiRequestModel
+from pydantic import Field
+
+from sw.api.schemas.common import ApiRequestModel, ApiResponseModel
+from sw.api.schemas.security_master.common import CaseInsensitiveResolutionIdentifierType
 from sw.security_master.application.dto import (
     IdentifierLookupKey,
     ResolvedSecurity,
     TickerLookupKey,
 )
-from sw.security_master.domain.models.base import DomainModel, UpperCodeStr
+from sw.security_master.domain.models.base import UpperCodeStr
 
 MAX_RESOLUTION_BATCH_SIZE = 1000
 
 
-class TickerLookupItem(TickerLookupKey):
+class TickerLookupItem(ApiRequestModel):
     """Strict batch ticker lookup item rejecting unknown fields."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    ticker: UpperCodeStr
+    as_of_date: date
+    exchange: UpperCodeStr | None = None
+
+    def to_dto(self) -> TickerLookupKey:
+        return TickerLookupKey.model_validate(self.model_dump())
 
 
-class IdentifierLookupItem(IdentifierLookupKey):
+class IdentifierLookupItem(ApiRequestModel):
     """Strict batch identifier lookup item rejecting unknown fields."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    identifier_type: CaseInsensitiveResolutionIdentifierType
+    identifier_value: UpperCodeStr
+    as_of_date: date
+    exchange: UpperCodeStr | None = None
+
+    def to_dto(self) -> IdentifierLookupKey:
+        return IdentifierLookupKey.model_validate(self.model_dump())
 
 
 class BatchTickerResolveRequest(ApiRequestModel):
@@ -32,8 +46,11 @@ class BatchTickerResolveRequest(ApiRequestModel):
 
     keys: list[TickerLookupItem] = Field(max_length=MAX_RESOLUTION_BATCH_SIZE)
 
+    def to_lookup_keys(self) -> list[TickerLookupKey]:
+        return [item.to_dto() for item in self.keys]
 
-class BatchTickerResolveResponse(DomainModel):
+
+class BatchTickerResolveResponse(ApiResponseModel):
     """Order-preserving batch ticker resolution output (None for unmatched items)."""
 
     results: list[ResolvedSecurity | None]
@@ -46,8 +63,11 @@ class BatchIdentifierResolveRequest(ApiRequestModel):
     resolve_canonical_listing: bool = False
     preferred_exchanges: list[UpperCodeStr] | None = None
 
+    def to_lookup_keys(self) -> list[IdentifierLookupKey]:
+        return [item.to_dto() for item in self.keys]
 
-class BatchIdentifierResolveResponse(DomainModel):
+
+class BatchIdentifierResolveResponse(ApiResponseModel):
     """Order-preserving batch identifier resolution output (None for unmatched items)."""
 
     results: list[ResolvedSecurity | None]

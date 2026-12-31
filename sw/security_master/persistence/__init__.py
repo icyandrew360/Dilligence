@@ -32,6 +32,7 @@ from sw.security_master.persistence.repositories import (
 from sw.security_master.persistence.unit_of_work import (
     SecurityMasterUnitOfWork,
     open_read_uow,
+    open_write_uow,
 )
 
 __all__ = [
@@ -58,6 +59,7 @@ __all__ = [
     "lock_corporate_action_replay",
     "lock_issuers_and_ciks",
     "open_read_uow",
+    "open_write_uow",
     "pydantic_row",
     "translate_pg_errors",
 ]

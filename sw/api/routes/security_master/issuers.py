@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, status
 
-from sw.api.dependencies import ReadUoWDep, UoWDep
+from sw.api.dependencies.security_master import CurationSvcDep
 from sw.api.schemas.common import CloseIntervalRequest
 from sw.api.schemas.security_master.issuers import (
     IssuerCreateRequest,
@@ -19,7 +19,6 @@ from sw.api.schemas.security_master.issuers import (
     IssuerWithHistoryResponse,
 )
 from sw.security_master.domain.enums import IssuerStatus
-from sw.security_master.domain.exceptions import EntityNotFoundError
 from sw.security_master.domain.models.base import (
     NonEmptyStr,
     TemporalTransitionResult,
@@ -32,7 +31,7 @@ router = APIRouter(prefix="/issuers", tags=["issuers"])
 
 @router.get("", response_model=list[Issuer])
 async def list_issuers(
-    uow: ReadUoWDep,
+    svc: CurationSvcDep,
     status_filter: Annotated[
         IssuerStatus | None,
         Query(alias="status", description="Filter issuers by current status."),
@@ -52,7 +51,7 @@ async def list_issuers(
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[Issuer]:
-    return await uow.issuers.list_issuers(
+    return await svc.list_issuers(
         status=status_filter,
         country=country,
         search=q,
@@ -64,11 +63,11 @@ async def list_issuers(
 
 @router.post("", response_model=Issuer, status_code=status.HTTP_201_CREATED)
 async def create_issuer(
-    uow: UoWDep,
+    svc: CurationSvcDep,
     payload: IssuerCreateRequest | None = None,
 ) -> Issuer:
     req = payload or IssuerCreateRequest()
-    return await uow.issuers.create_issuer(req.to_domain())
+    return await svc.create_issuer(req.to_domain())
 
 
 @router.post(
@@ -78,9 +77,9 @@ async def create_issuer(
 )
 async def create_issuer_with_history(
     payload: IssuerWithHistoryCreateRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> IssuerWithHistoryResponse:
-    issuer, history = await uow.issuers.create_issuer_with_history(
+    issuer, history = await svc.create_issuer_with_history(
         payload.history.to_history_input(),
         issuer=IssuerCreate(status=payload.status),
     )
@@ -88,41 +87,31 @@ async def create_issuer_with_history(
 
 
 @router.get("/{issuer_id}", response_model=Issuer)
-async def get_issuer(issuer_id: UUID, uow: ReadUoWDep) -> Issuer:
-    issuer = await uow.issuers.get_issuer(issuer_id)
-    if issuer is None:
-        raise EntityNotFoundError(f"Issuer {issuer_id} not found")
-    return issuer
+async def get_issuer(issuer_id: UUID, svc: CurationSvcDep) -> Issuer:
+    return await svc.get_issuer(issuer_id)
 
 
 @router.patch("/{issuer_id}", response_model=Issuer)
 async def update_issuer(
     issuer_id: UUID,
     payload: IssuerUpdateRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> Issuer:
-    return await uow.issuers.update_issuer(issuer_id, payload)
+    return await svc.update_issuer(issuer_id, payload.to_domain())
 
 
 @router.get("/{issuer_id}/history", response_model=list[IssuerHistory])
 async def list_issuer_history(
     issuer_id: UUID,
-    uow: ReadUoWDep,
+    svc: CurationSvcDep,
     as_of: Annotated[date | None, Query(description="Filter to history active on YYYY-MM-DD.")] = None,
 ) -> list[IssuerHistory]:
-    if await uow.issuers.get_issuer(issuer_id) is None:
-        raise EntityNotFoundError(f"Issuer {issuer_id} not found")
-    return await uow.issuers.list_issuer_history(issuer_id, as_of=as_of)
+    return await svc.list_issuer_history(issuer_id, as_of=as_of)
 
 
 @router.get("/{issuer_id}/history/active", response_model=IssuerHistory)
-async def get_active_issuer_history(issuer_id: UUID, uow: ReadUoWDep) -> IssuerHistory:
-    if await uow.issuers.get_issuer(issuer_id) is None:
-        raise EntityNotFoundError(f"Issuer {issuer_id} not found")
-    active = await uow.issuers.get_active_issuer_history(issuer_id)
-    if active is None:
-        raise EntityNotFoundError(f"No active issuer_history found for issuer {issuer_id}")
-    return active
+async def get_active_issuer_history(issuer_id: UUID, svc: CurationSvcDep) -> IssuerHistory:
+    return await svc.get_active_issuer_history(issuer_id)
 
 
 @router.post(
@@ -133,11 +122,9 @@ async def get_active_issuer_history(issuer_id: UUID, uow: ReadUoWDep) -> IssuerH
 async def add_issuer_history(
     issuer_id: UUID,
     payload: IssuerHistoryCreateRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> IssuerHistory:
-    if await uow.issuers.get_issuer(issuer_id) is None:
-        raise EntityNotFoundError(f"Issuer {issuer_id} not found")
-    return await uow.issuers.add_issuer_history(payload.to_domain(issuer_id))
+    return await svc.add_issuer_history(payload.to_domain(issuer_id))
 
 
 @router.post(
@@ -147,9 +134,9 @@ async def add_issuer_history(
 async def transition_issuer_history(
     issuer_id: UUID,
     payload: IssuerHistoryTransitionRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> TemporalTransitionResult[IssuerHistory]:
-    return await uow.issuers.transition_issuer_history(
+    return await svc.transition_issuer_history(
         issuer_id,
         payload.to_domain(),
         require_active=payload.require_active,
@@ -160,6 +147,6 @@ async def transition_issuer_history(
 async def close_active_issuer_history(
     issuer_id: UUID,
     payload: CloseIntervalRequest,
-    uow: UoWDep,
+    svc: CurationSvcDep,
 ) -> IssuerHistory:
-    return await uow.issuers.close_active_issuer_history(issuer_id, payload.valid_to)
+    return await svc.close_active_issuer_history(issuer_id, payload.valid_to)

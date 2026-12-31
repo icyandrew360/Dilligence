@@ -8,7 +8,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, status
 
-from sw.api.dependencies import AsOfDateDep, LineageSvcDep, ReadUoWDep, UoWDep
+from sw.api.dependencies.common import AsOfDateDep
+from sw.api.dependencies.security_master import CurationSvcDep, LineageSvcDep
 from sw.api.schemas.security_master.lineage import (
     LineageEdgeCreateRequest,
     LineageEdgeUpdateRequest,
@@ -19,7 +20,6 @@ from sw.security_master.application.dto import (
     LineagePath,
 )
 from sw.security_master.domain.enums import LineageDirection, LineageEventType
-from sw.security_master.domain.exceptions import EntityNotFoundError
 from sw.security_master.domain.models.lineage import InstrumentLineage
 
 router = APIRouter(tags=["lineage"])
@@ -28,26 +28,23 @@ router = APIRouter(tags=["lineage"])
 @router.post("/lineage", response_model=InstrumentLineage, status_code=status.HTTP_201_CREATED)
 async def create_lineage_edge(
     payload: LineageEdgeCreateRequest,
-    uow: UoWDep,
+    curation: CurationSvcDep,
 ) -> InstrumentLineage:
-    return await uow.lineage.create_lineage_edge(payload)
+    return await curation.create_lineage_edge(payload.to_domain())
 
 
 @router.get("/lineage/{lineage_id}", response_model=InstrumentLineage)
-async def get_lineage_edge(lineage_id: UUID, uow: ReadUoWDep) -> InstrumentLineage:
-    edge = await uow.lineage.get_lineage_edge(lineage_id)
-    if edge is None:
-        raise EntityNotFoundError(f"InstrumentLineage {lineage_id} not found")
-    return edge
+async def get_lineage_edge(lineage_id: UUID, curation: CurationSvcDep) -> InstrumentLineage:
+    return await curation.get_lineage_edge(lineage_id)
 
 
 @router.patch("/lineage/{lineage_id}", response_model=InstrumentLineage)
 async def update_lineage_edge(
     lineage_id: UUID,
     payload: LineageEdgeUpdateRequest,
-    uow: UoWDep,
+    curation: CurationSvcDep,
 ) -> InstrumentLineage:
-    return await uow.lineage.update_lineage_edge(lineage_id, payload)
+    return await curation.update_lineage_edge(lineage_id, payload.to_domain())
 
 
 @router.get(
@@ -56,15 +53,13 @@ async def update_lineage_edge(
 )
 async def list_lineage_successors(
     instrument_id: UUID,
-    uow: ReadUoWDep,
+    curation: CurationSvcDep,
     as_of: Annotated[
         date | None,
         Query(description="Include outgoing edges with effective_date <= as_of."),
     ] = None,
 ) -> list[InstrumentLineage]:
-    if await uow.instruments.get_instrument(instrument_id) is None:
-        raise EntityNotFoundError(f"Instrument {instrument_id} not found")
-    return await uow.lineage.list_successors(instrument_id, as_of=as_of)
+    return await curation.list_lineage_successors(instrument_id, as_of=as_of)
 
 
 @router.get(
@@ -73,15 +68,13 @@ async def list_lineage_successors(
 )
 async def list_lineage_predecessors(
     instrument_id: UUID,
-    uow: ReadUoWDep,
+    curation: CurationSvcDep,
     as_of: Annotated[
         date | None,
         Query(description="Include incoming edges with effective_date <= as_of."),
     ] = None,
 ) -> list[InstrumentLineage]:
-    if await uow.instruments.get_instrument(instrument_id) is None:
-        raise EntityNotFoundError(f"Instrument {instrument_id} not found")
-    return await uow.lineage.list_predecessors(instrument_id, as_of=as_of)
+    return await curation.list_lineage_predecessors(instrument_id, as_of=as_of)
 
 
 @router.get(

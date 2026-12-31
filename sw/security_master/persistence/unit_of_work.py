@@ -263,3 +263,33 @@ async def open_read_uow(
         statement_timeout_ms=statement_timeout_ms,
     ) as unit:
         yield unit
+
+
+@asynccontextmanager
+async def open_write_uow(
+    *,
+    postgres: PostgresClient | None = None,
+    uow: SecurityMasterUnitOfWork | None = None,
+    conn: Any | None = None,
+    timeout: float = 5.0,
+    statement_timeout_ms: int | None = None,
+) -> AsyncIterator[SecurityMasterUnitOfWork]:
+    """Yield an active read-write SecurityMasterUnitOfWork from a pool, UoW, or connection."""
+    if uow is not None:
+        yield uow
+        return
+    if conn is not None:
+        async with SecurityMasterUnitOfWork.from_connection(
+            conn,
+            statement_timeout_ms=statement_timeout_ms,
+        ) as unit:
+            yield unit
+        return
+    if postgres is None:
+        raise ValueError("Provide exactly one of 'postgres', 'uow', or 'conn'")
+    async with SecurityMasterUnitOfWork(
+        postgres,
+        timeout=timeout,
+        statement_timeout_ms=statement_timeout_ms,
+    ) as unit:
+        yield unit

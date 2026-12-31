@@ -5,6 +5,10 @@ from fastapi import APIRouter
 from sw.api.routes.security_master.corporate_actions import (
     router as corporate_actions_router,
 )
+from sw.api.routes.security_master.errors import (
+    SECURITY_MASTER_ERROR_REGISTRATION,
+    map_security_master_error,
+)
 from sw.api.routes.security_master.filings import router as filings_router
 from sw.api.routes.security_master.instruments import router as instruments_router
 from sw.api.routes.security_master.issuers import router as issuers_router
@@ -23,5 +27,9 @@ security_master_router.include_router(filings_router)
 security_master_router.include_router(universe_router)
 security_master_router.include_router(corporate_actions_router)
 
-__all__ = ["security_master_router"]
+__all__ = [
+    "SECURITY_MASTER_ERROR_REGISTRATION",
+    "map_security_master_error",
+    "security_master_router",
+]
 
