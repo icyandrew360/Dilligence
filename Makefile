@@ -1,6 +1,6 @@
 COMPOSE := docker compose --env-file env/.env
 
-.PHONY: all down build db-ps db-logs db-migrate api test test-acceptance test-fast lint
+.PHONY: all down build db-ps db-logs db-migrate api test test-acceptance test-fast lint web-dev web-build web-test web-lint web-gen-types
 
 all:
 	$(COMPOSE) up -d
@@ -37,3 +37,26 @@ test-fast:
 
 lint:
 	ruff check sw tests
+
+web-dev:
+	npm --prefix web run dev
+
+web-build:
+	npm --prefix web run build
+
+web-test:
+	npm --prefix web test
+
+web-lint:
+	npm --prefix web run lint
+
+web-gen-types:
+	@tmp_spec=$$(mktemp "$${TMPDIR:-/tmp}/dilligence-openapi.XXXXXX.json"); \
+	trap 'rm -f "$$tmp_spec"' EXIT; \
+	if curl -fsS http://localhost:8000/openapi.json -o "$$tmp_spec" 2>/dev/null; then \
+		echo "Using running API at http://localhost:8000/openapi.json"; \
+	else \
+		echo "Exporting OpenAPI schema from FastAPI container..."; \
+		$(COMPOSE) run --rm --no-deps --entrypoint python api -c "import json; from sw.api.main import app; print(json.dumps(app.openapi()))" > "$$tmp_spec"; \
+	fi; \
+	npm --prefix web run gen:api -- "$$tmp_spec"
