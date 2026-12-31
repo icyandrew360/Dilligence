@@ -257,3 +257,170 @@ async def test_issuer_nested_missing_parent_consistently_returns_404(
     )
     assert trans_resp.status_code == 404
     assert trans_resp.json()["code"] == "entity_not_found"
+
+
+async def test_issuer_summaries_pit_instrument_counts_and_total_count_headers(
+    client: httpx.AsyncClient,
+    uid: UniqueFactory,
+) -> None:
+    tag = uid.ticker("SUM")
+    cik_a = uid.cik()
+    cik_b = uid.cik()
+
+    # Issuer A: rebranded in 2021, has 2 instruments
+    resp_a = await client.post(
+        "/api/v1/issuers/with-history",
+        json={
+            "status": "active",
+            "history": {
+                "legal_name": f"{tag} OldAlpha Corp",
+                "cik": cik_a,
+                "country": "us",
+                "valid_from": "2018-01-01",
+            },
+        },
+    )
+    assert resp_a.status_code == 201
+    issuer_a = resp_a.json()["issuer"]["issuer_id"]
+
+    trans_a = await client.post(
+        f"/api/v1/issuers/{issuer_a}/history/transition",
+        json={
+            "legal_name": f"{tag} NewAlpha Corp",
+            "cik": cik_a,
+            "country": "us",
+            "effective_date": "2021-06-01",
+            "require_active": True,
+        },
+    )
+    assert trans_a.status_code == 200
+
+    inst_a1 = await client.post(
+        f"/api/v1/issuers/{issuer_a}/instruments",
+        json={"security_type": "common_stock", "share_class": "A", "is_primary": True},
+    )
+    assert inst_a1.status_code == 201
+    inst_a2 = await client.post(
+        f"/api/v1/issuers/{issuer_a}/instruments",
+        json={"security_type": "preferred_stock", "share_class": "P"},
+    )
+    assert inst_a2.status_code == 201
+
+    # Issuer B: single history interval, 0 instruments
+    resp_b = await client.post(
+        "/api/v1/issuers/with-history",
+        json={
+            "status": "active",
+            "history": {
+                "legal_name": f"{tag} Beta Holdings",
+                "cik": cik_b,
+                "country": "gb",
+                "valid_from": "2020-01-01",
+            },
+        },
+    )
+    assert resp_b.status_code == 201
+    issuer_b = resp_b.json()["issuer"]["issuer_id"]
+
+    # Issuer C: bare issuer with no history row and 1 instrument (status=inactive to isolate query)
+    resp_c = await client.post("/api/v1/issuers", json={"status": "inactive"})
+    assert resp_c.status_code == 201
+    issuer_c = resp_c.json()["issuer_id"]
+    inst_c1 = await client.post(
+        f"/api/v1/issuers/{issuer_c}/instruments",
+        json={"security_type": "common_stock", "is_primary": True},
+    )
+    assert inst_c1.status_code == 201
+
+    # 1. Live summary query filtered by unique search tag returns both A and B with active history
+    live_sum = await client.get("/api/v1/issuers/summaries", params={"q": tag})
+    assert live_sum.status_code == 200
+    assert live_sum.headers["x-total-count"] == "2"
+    live_body = live_sum.json()
+    assert live_body["total"] == 2
+    assert live_body["limit"] == 100
+    assert live_body["offset"] == 0
+    by_id = {item["issuer_id"]: item for item in live_body["items"]}
+    assert set(by_id) == {issuer_a, issuer_b}
+    assert by_id[issuer_a]["legal_name"] == f"{tag} NewAlpha Corp"
+    assert by_id[issuer_a]["cik"] == cik_a
+    assert by_id[issuer_a]["country"] == "US"
+    assert by_id[issuer_a]["history_valid_from"] == "2021-06-01"
+    assert by_id[issuer_a]["history_valid_to"] is None
+    assert by_id[issuer_a]["instrument_count"] == 2
+
+    assert by_id[issuer_b]["legal_name"] == f"{tag} Beta Holdings"
+    assert by_id[issuer_b]["country"] == "GB"
+    assert by_id[issuer_b]["instrument_count"] == 0
+
+    # 2. Historical PIT summary query (2019-06-01): only A existed with its pre-rebrand name
+    pit_sum = await client.get(
+        "/api/v1/issuers/summaries",
+        params={"q": tag, "as_of": "2019-06-01"},
+    )
+    assert pit_sum.status_code == 200
+    assert pit_sum.headers["x-total-count"] == "1"
+    pit_body = pit_sum.json()
+    assert pit_body["total"] == 1
+    assert len(pit_body["items"]) == 1
+    assert pit_body["items"][0]["issuer_id"] == issuer_a
+    assert pit_body["items"][0]["legal_name"] == f"{tag} OldAlpha Corp"
+    assert pit_body["items"][0]["history_valid_from"] == "2018-01-01"
+    assert pit_body["items"][0]["history_valid_to"] == "2021-06-01"
+    assert pit_body["items"][0]["instrument_count"] == 2
+
+    # 3. Bare issuer (no history) appears when no history filter is applied, with null history fields
+    bare_sum = await client.get(
+        "/api/v1/issuers/summaries",
+        params={"status": "inactive", "limit": 500},
+    )
+    assert bare_sum.status_code == 200
+    bare_items = {item["issuer_id"]: item for item in bare_sum.json()["items"]}
+    assert issuer_c in bare_items
+    assert bare_items[issuer_c]["legal_name"] is None
+    assert bare_items[issuer_c]["cik"] is None
+    assert bare_items[issuer_c]["country"] is None
+    assert bare_items[issuer_c]["history_valid_from"] is None
+    assert bare_items[issuer_c]["history_valid_to"] is None
+    assert bare_items[issuer_c]["instrument_count"] == 1
+
+    # 4. Pagination & offset >= total preserve accurate total on both /summaries and /issuers
+    page1_sum = await client.get(
+        "/api/v1/issuers/summaries",
+        params={"q": tag, "limit": 1, "offset": 0},
+    )
+    assert page1_sum.status_code == 200
+    assert page1_sum.headers["x-total-count"] == "2"
+    assert page1_sum.json()["total"] == 2
+    assert len(page1_sum.json()["items"]) == 1
+
+    past_end_sum = await client.get(
+        "/api/v1/issuers/summaries",
+        params={"q": tag, "limit": 10, "offset": 5},
+    )
+    assert past_end_sum.status_code == 200
+    assert past_end_sum.headers["x-total-count"] == "2"
+    assert past_end_sum.json() == {
+        "items": [],
+        "total": 2,
+        "limit": 10,
+        "offset": 5,
+    }
+
+    # Existing GET /api/v1/issuers preserves list[Issuer] body and emits X-Total-Count
+    list_page = await client.get(
+        "/api/v1/issuers",
+        params={"q": tag, "limit": 1, "offset": 0},
+    )
+    assert list_page.status_code == 200
+    assert list_page.headers["x-total-count"] == "2"
+    assert isinstance(list_page.json(), list)
+    assert len(list_page.json()) == 1
+
+    list_past_end = await client.get(
+        "/api/v1/issuers",
+        params={"q": tag, "limit": 10, "offset": 5},
+    )
+    assert list_past_end.status_code == 200
+    assert list_past_end.headers["x-total-count"] == "2"
+    assert list_past_end.json() == []

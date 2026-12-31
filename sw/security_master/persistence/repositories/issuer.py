@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
+
+from pydantic import Field
 
 from sw.security_master.domain.enums import IssuerStatus
 from sw.security_master.domain.exceptions import (
@@ -13,7 +15,10 @@ from sw.security_master.domain.exceptions import (
     TemporalValidationError,
 )
 from sw.security_master.domain.models.base import (
+    DomainModel,
+    NonEmptyStr,
     TemporalTransitionResult,
+    UpperCodeStr,
     normalize_code,
 )
 from sw.security_master.domain.models.issuer import (
@@ -36,6 +41,21 @@ _ISSUER_HISTORY_COLUMNS = (
     "issuer_history_id, issuer_id, legal_name, cik, country, "
     "valid_from, valid_to, created_at, updated_at"
 )
+
+
+class IssuerSummaryRow(DomainModel):
+    """Persistence projection row for issuer directory summary queries."""
+
+    issuer_id: UUID
+    status: IssuerStatus
+    created_at: datetime
+    updated_at: datetime
+    legal_name: NonEmptyStr | None = None
+    cik: NonEmptyStr | None = None
+    country: UpperCodeStr | None = None
+    history_valid_from: date | None = None
+    history_valid_to: date | None = None
+    instrument_count: int = Field(default=0, ge=0)
 
 
 class IssuerRepository(BaseRepository):
@@ -77,23 +97,16 @@ class IssuerRepository(BaseRepository):
         query = f"SELECT {_ISSUER_COLUMNS} FROM reference.issuer WHERE issuer_id = %(issuer_id)s"
         return await self._fetch_one(query, {"issuer_id": issuer_id}, Issuer)
 
-    async def list_issuers(
-        self,
+    @staticmethod
+    def _build_issuer_filter_sql(
         *,
         status: IssuerStatus | None = None,
         country: str | None = None,
         search: str | None = None,
         as_of: date | None = None,
-        limit: int = 100,
-        offset: int = 0,
-    ) -> list[Issuer]:
-        """List issuers with optional status, country, legal-name/CIK search, and pagination."""
-        if limit < 1:
-            raise InvalidQueryError("limit must be >= 1")
-        if offset < 0:
-            raise InvalidQueryError("offset must be >= 0")
-
-        params: dict[str, Any] = {"limit": limit, "offset": offset}
+    ) -> tuple[str, dict[str, Any]]:
+        """Build shared WHERE clause and params for issuer list, summary, and count queries."""
+        params: dict[str, Any] = {}
         clauses: list[str] = []
         if status is not None:
             params["status"] = status
@@ -133,6 +146,54 @@ class IssuerRepository(BaseRepository):
             )
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        return where_sql, params
+
+    async def count_issuers(
+        self,
+        *,
+        status: IssuerStatus | None = None,
+        country: str | None = None,
+        search: str | None = None,
+        as_of: date | None = None,
+    ) -> int:
+        """Count issuers matching the exact same filters as list_issuers / list_issuer_summaries."""
+        where_sql, params = self._build_issuer_filter_sql(
+            status=status,
+            country=country,
+            search=search,
+            as_of=as_of,
+        )
+        query = f"""
+            SELECT COUNT(*)
+            FROM reference.issuer i
+            {where_sql}
+        """
+        return await self._fetch_count(query, params)
+
+    async def list_issuers(
+        self,
+        *,
+        status: IssuerStatus | None = None,
+        country: str | None = None,
+        search: str | None = None,
+        as_of: date | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Issuer]:
+        """List issuers with optional status, country, legal-name/CIK search, and pagination."""
+        if limit < 1:
+            raise InvalidQueryError("limit must be >= 1")
+        if offset < 0:
+            raise InvalidQueryError("offset must be >= 0")
+
+        where_sql, params = self._build_issuer_filter_sql(
+            status=status,
+            country=country,
+            search=search,
+            as_of=as_of,
+        )
+        params["limit"] = limit
+        params["offset"] = offset
         query = f"""
             SELECT i.issuer_id, i.status, i.created_at, i.updated_at
             FROM reference.issuer i
@@ -141,6 +202,75 @@ class IssuerRepository(BaseRepository):
             LIMIT %(limit)s OFFSET %(offset)s
         """
         return await self._fetch_all(query, params, Issuer)
+
+    async def list_issuer_summaries(
+        self,
+        *,
+        status: IssuerStatus | None = None,
+        country: str | None = None,
+        search: str | None = None,
+        as_of: date | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[IssuerSummaryRow]:
+        """List issuer directory summaries with active/PIT history and instrument counts."""
+        if limit < 1:
+            raise InvalidQueryError("limit must be >= 1")
+        if offset < 0:
+            raise InvalidQueryError("offset must be >= 0")
+
+        where_sql, params = self._build_issuer_filter_sql(
+            status=status,
+            country=country,
+            search=search,
+            as_of=as_of,
+        )
+        params["limit"] = limit
+        params["offset"] = offset
+        if as_of is not None:
+            params["as_of"] = as_of
+            history_time_predicate = (
+                "ih.valid_from <= %(as_of)s AND (ih.valid_to IS NULL OR %(as_of)s < ih.valid_to)"
+            )
+        else:
+            history_time_predicate = "ih.valid_to IS NULL"
+
+        query = f"""
+            WITH paged_issuers AS (
+                SELECT i.issuer_id, i.status, i.created_at, i.updated_at
+                FROM reference.issuer i
+                {where_sql}
+                ORDER BY i.created_at ASC, i.issuer_id ASC
+                LIMIT %(limit)s OFFSET %(offset)s
+            )
+            SELECT
+                p.issuer_id,
+                p.status,
+                p.created_at,
+                p.updated_at,
+                hist.legal_name,
+                hist.cik,
+                hist.country,
+                hist.valid_from AS history_valid_from,
+                hist.valid_to AS history_valid_to,
+                COALESCE(inst_cnt.instrument_count, 0) AS instrument_count
+            FROM paged_issuers p
+            LEFT JOIN LATERAL (
+                SELECT ih.legal_name, ih.cik, ih.country, ih.valid_from, ih.valid_to
+                FROM reference.issuer_history ih
+                WHERE ih.issuer_id = p.issuer_id
+                  AND {history_time_predicate}
+                ORDER BY ih.valid_from DESC, ih.issuer_history_id DESC
+                LIMIT 1
+            ) hist ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT COUNT(*)::int AS instrument_count
+                FROM reference.instrument inst
+                WHERE inst.issuer_id = p.issuer_id
+            ) inst_cnt ON TRUE
+            ORDER BY p.created_at ASC, p.issuer_id ASC
+        """
+        return await self._fetch_all(query, params, IssuerSummaryRow)
 
     async def update_issuer(self, issuer_id: UUID, data: IssuerUpdate) -> Issuer:
         return await self._patch_by_pk(

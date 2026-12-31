@@ -145,6 +145,7 @@ async def test_apply_corporate_action_idempotency_dry_run_and_ledger_queries(
         params={"entity_type": "instrument", "entity_id": inst_id},
     )
     assert list_resp.status_code == 200
+    assert list_resp.headers["x-total-count"] == "1"
     assert [e["event_id"] for e in list_resp.json()] == [event_id]
 
     missing_resp = await client.get(f"/api/v1/corporate-actions/events/{uuid4()}")
@@ -175,6 +176,8 @@ async def test_replay_corporate_actions_endpoint_with_merger_and_same_day_reuse(
         client, uid, exchange=ex, ticker=t_reuser, cusip=cusip_reuser
     )
 
+    replay_source = f"api_replay_{uid.ticker('SRC')}"
+
     # Submit ticker reuse BEFORE merger in payload to verify planner intra-day ordering
     replay_resp = await client.post(
         "/api/v1/corporate-actions/replay",
@@ -183,7 +186,7 @@ async def test_replay_corporate_actions_endpoint_with_merger_and_same_day_reuse(
             "events": [
                 {
                     "action_type": "ticker_change",
-                    "source": "api_replay",
+                    "source": replay_source,
                     "external_event_id": f"rp-reuse-{uid.ticker('X')}",
                     "effective_date": "2023-05-01",
                     "listing": {"exchange": ex, "ticker": t_reuser},
@@ -191,7 +194,7 @@ async def test_replay_corporate_actions_endpoint_with_merger_and_same_day_reuse(
                 },
                 {
                     "action_type": "merger",
-                    "source": "api_replay",
+                    "source": replay_source,
                     "external_event_id": f"rp-mrg-{uid.ticker('M')}",
                     "effective_date": "2023-05-01",
                     "predecessor": {
@@ -230,3 +233,28 @@ async def test_replay_corporate_actions_endpoint_with_merger_and_same_day_reuse(
     assert eff.status_code == 200
     assert eff.json()[0]["instrument_id"] == succ_inst
     assert eff.json()[0]["cumulative_ratio"] == "0.6"
+
+    # Verify X-Total-Count header on paginated corporate-action events (including offset >= total)
+    paged_events = await client.get(
+        "/api/v1/corporate-actions/events",
+        params={"source": replay_source, "limit": 1, "offset": 0},
+    )
+    assert paged_events.status_code == 200
+    assert paged_events.headers["x-total-count"] == "2"
+    assert len(paged_events.json()) == 1
+
+    past_end_events = await client.get(
+        "/api/v1/corporate-actions/events",
+        params={"source": replay_source, "limit": 10, "offset": 5},
+    )
+    assert past_end_events.status_code == 200
+    assert past_end_events.headers["x-total-count"] == "2"
+    assert past_end_events.json() == []
+
+    merger_only = await client.get(
+        "/api/v1/corporate-actions/events",
+        params={"source": replay_source, "action_type": "merger"},
+    )
+    assert merger_only.status_code == 200
+    assert merger_only.headers["x-total-count"] == "1"
+    assert len(merger_only.json()) == 1

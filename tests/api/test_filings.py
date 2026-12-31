@@ -123,6 +123,7 @@ async def test_filing_crud_duplicate_upsert_and_pit_queries(
         params={"as_of": "2024-11-01"},
     )
     assert as_of_date.status_code == 200
+    assert as_of_date.headers["x-total-count"] == "1"
     assert [f["accession_number"] for f in as_of_date.json()] == [acc_10k]
 
     # PIT query with intraday aware ISO-8601 timestamp (before 16:05Z excludes 10-K)
@@ -131,6 +132,7 @@ async def test_filing_crud_duplicate_upsert_and_pit_queries(
         params={"as_of": "2024-11-01T15:00:00Z"},
     )
     assert before_accept.status_code == 200
+    assert before_accept.headers["x-total-count"] == "0"
     assert before_accept.json() == []
 
     # Naive datetime rejected -> 422 ProblemDetail
@@ -154,14 +156,31 @@ async def test_filing_crud_duplicate_upsert_and_pit_queries(
     assert ws_ft.status_code == 422
     assert ws_ft.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
 
-    # Filing type filter + pagination
+    # Filing type filter + pagination + X-Total-Count header (including offset >= total)
     only_10q = await client.get(
         f"/api/v1/issuers/{issuer_id}/filings",
         params={"filing_type": "10-q", "limit": 10, "offset": 0},
     )
     assert only_10q.status_code == 200
+    assert only_10q.headers["x-total-count"] == "1"
     assert len(only_10q.json()) == 1
     assert only_10q.json()[0]["filing_type"] == "10-Q"
+
+    paged_filings = await client.get(
+        f"/api/v1/issuers/{issuer_id}/filings",
+        params={"limit": 1, "offset": 0},
+    )
+    assert paged_filings.status_code == 200
+    assert paged_filings.headers["x-total-count"] == "2"
+    assert len(paged_filings.json()) == 1
+
+    past_end_filings = await client.get(
+        f"/api/v1/issuers/{issuer_id}/filings",
+        params={"limit": 10, "offset": 5},
+    )
+    assert past_end_filings.status_code == 200
+    assert past_end_filings.headers["x-total-count"] == "2"
+    assert past_end_filings.json() == []
 
     # Missing issuer / accession -> 404
     assert (await client.get(f"/api/v1/issuers/{uuid4()}/filings")).status_code == 404

@@ -7,6 +7,7 @@ from typing import Any, Self
 from uuid import UUID
 
 from sw.core.database.postgres import PostgresClient
+from sw.security_master.application.dto import IssuerSummary, IssuerSummaryPage
 from sw.security_master.domain.enums import (
     DelistingReason,
     IssuerStatus,
@@ -160,6 +161,67 @@ class SecurityMasterCurationService:
                 country=country,
                 search=search,
                 as_of=as_of,
+                limit=limit,
+                offset=offset,
+            )
+
+    async def list_issuers_with_total(
+        self,
+        *,
+        status: IssuerStatus | None = None,
+        country: str | None = None,
+        search: str | None = None,
+        as_of: date | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[list[Issuer], int]:
+        """List issuers paired with a snapshot-consistent total count."""
+        async with self._read_uow(repeatable_read=True) as uow:
+            items = await uow.issuers.list_issuers(
+                status=status,
+                country=country,
+                search=search,
+                as_of=as_of,
+                limit=limit,
+                offset=offset,
+            )
+            total = await uow.issuers.count_issuers(
+                status=status,
+                country=country,
+                search=search,
+                as_of=as_of,
+            )
+            return items, total
+
+    async def list_issuer_summaries(
+        self,
+        *,
+        status: IssuerStatus | None = None,
+        country: str | None = None,
+        search: str | None = None,
+        as_of: date | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> IssuerSummaryPage:
+        """List paginated issuer directory summaries with active/PIT history and instrument counts."""
+        async with self._read_uow(repeatable_read=True) as uow:
+            rows = await uow.issuers.list_issuer_summaries(
+                status=status,
+                country=country,
+                search=search,
+                as_of=as_of,
+                limit=limit,
+                offset=offset,
+            )
+            total = await uow.issuers.count_issuers(
+                status=status,
+                country=country,
+                search=search,
+                as_of=as_of,
+            )
+            return IssuerSummaryPage(
+                items=tuple(IssuerSummary.model_validate(row) for row in rows),
+                total=total,
                 limit=limit,
                 offset=offset,
             )
@@ -570,6 +632,32 @@ class SecurityMasterCurationService:
                 limit=limit,
                 offset=offset,
             )
+
+    async def list_filings_by_issuer_with_total(
+        self,
+        issuer_id: UUID,
+        *,
+        filing_type: str | None = None,
+        as_of: datetime | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[list[Filing], int]:
+        """List filings for an issuer paired with a snapshot-consistent total count."""
+        async with self._read_uow(repeatable_read=True) as uow:
+            await self._require_issuer(uow, issuer_id)
+            items = await uow.filings.list_by_issuer(
+                issuer_id,
+                filing_type=filing_type,
+                as_of=as_of,
+                limit=limit,
+                offset=offset,
+            )
+            total = await uow.filings.count_filings_by_issuer(
+                issuer_id,
+                filing_type=filing_type,
+                as_of=as_of,
+            )
+            return items, total
 
     # ------------------------------------------------------------------
     # Lineage edge CRUD & single-hop lookups

@@ -71,6 +71,7 @@ async def update_filing(
 @router.get("/issuers/{issuer_id}/filings", response_model=list[Filing])
 async def list_filings_by_issuer(
     issuer_id: UUID,
+    response: Response,
     as_of: FilingAsOfDep,
     svc: CurationSvcDep,
     filing_type: Annotated[
@@ -80,10 +81,12 @@ async def list_filings_by_issuer(
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[Filing]:
-    return await svc.list_filings_by_issuer(
+    items, total = await svc.list_filings_by_issuer_with_total(
         issuer_id,
         filing_type=filing_type,
         as_of=as_of,
         limit=limit,
         offset=offset,
     )
+    response.headers["X-Total-Count"] = str(total)
+    return items

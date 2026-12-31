@@ -6,7 +6,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from sw.api.dependencies.security_master import CurationSvcDep
 from sw.api.schemas.common import CloseIntervalRequest
@@ -14,6 +14,7 @@ from sw.api.schemas.security_master.issuers import (
     IssuerCreateRequest,
     IssuerHistoryCreateRequest,
     IssuerHistoryTransitionRequest,
+    IssuerSummaryPageResponse,
     IssuerUpdateRequest,
     IssuerWithHistoryCreateRequest,
     IssuerWithHistoryResponse,
@@ -31,6 +32,7 @@ router = APIRouter(prefix="/issuers", tags=["issuers"])
 
 @router.get("", response_model=list[Issuer])
 async def list_issuers(
+    response: Response,
     svc: CurationSvcDep,
     status_filter: Annotated[
         IssuerStatus | None,
@@ -51,7 +53,7 @@ async def list_issuers(
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[Issuer]:
-    return await svc.list_issuers(
+    items, total = await svc.list_issuers_with_total(
         status=status_filter,
         country=country,
         search=q,
@@ -59,6 +61,43 @@ async def list_issuers(
         limit=limit,
         offset=offset,
     )
+    response.headers["X-Total-Count"] = str(total)
+    return items
+
+
+@router.get("/summaries", response_model=IssuerSummaryPageResponse)
+async def list_issuer_summaries(
+    response: Response,
+    svc: CurationSvcDep,
+    status_filter: Annotated[
+        IssuerStatus | None,
+        Query(alias="status", description="Filter issuers by current status."),
+    ] = None,
+    country: Annotated[
+        UpperCodeStr | None,
+        Query(description="Filter by issuer_history ISO country code (active or as_of)."),
+    ] = None,
+    q: Annotated[
+        NonEmptyStr | None,
+        Query(description="Case-insensitive substring search against legal_name or CIK."),
+    ] = None,
+    as_of: Annotated[
+        date | None,
+        Query(description="Optional point-in-time date (YYYY-MM-DD) for history display & filters."),
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> IssuerSummaryPageResponse:
+    page = await svc.list_issuer_summaries(
+        status=status_filter,
+        country=country,
+        search=q,
+        as_of=as_of,
+        limit=limit,
+        offset=offset,
+    )
+    response.headers["X-Total-Count"] = str(page.total)
+    return IssuerSummaryPageResponse.model_validate(page)
 
 
 @router.post("", response_model=Issuer, status_code=status.HTTP_201_CREATED)

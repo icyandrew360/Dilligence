@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -14,6 +14,7 @@ from sw.core.audit.enums import RunStatus
 from sw.core.audit.models import BaseRunMetrics
 from sw.security_master.domain.enums import (
     DelistingReason,
+    IssuerStatus,
     LineageDirection,
     ResolutionIdentifierType,
     SecurityType,
@@ -26,6 +27,35 @@ from sw.security_master.domain.models.lineage import InstrumentLineage
 
 if TYPE_CHECKING:
     import polars as pl
+
+
+# ---------------------------------------------------------------------------
+# Directory / Summary DTOs
+# ---------------------------------------------------------------------------
+
+
+class IssuerSummary(DomainModel):
+    """Issuer directory summary combining issuer metadata, active/PIT history, and instrument count."""
+
+    issuer_id: UUID
+    status: IssuerStatus
+    created_at: datetime
+    updated_at: datetime
+    legal_name: NonEmptyStr | None = None
+    cik: NonEmptyStr | None = None
+    country: UpperCodeStr | None = None
+    history_valid_from: date | None = None
+    history_valid_to: date | None = None
+    instrument_count: int = Field(default=0, ge=0)
+
+
+class IssuerSummaryPage(DomainModel):
+    """Paginated issuer summary slice paired with a snapshot-consistent total count."""
+
+    items: tuple[IssuerSummary, ...] = ()
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1)
+    offset: int = Field(ge=0)
 
 
 # ---------------------------------------------------------------------------

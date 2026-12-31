@@ -309,6 +309,76 @@ class CorporateActionApplicationService:
                 offset=offset,
             )
 
+    async def list_events_with_total_in_uow(
+        self,
+        uow: SecurityMasterUnitOfWork,
+        *,
+        source: str | None = None,
+        status: CorporateActionStatus | None = None,
+        action_type: CorporateActionType | None = None,
+        effective_from: date | None = None,
+        effective_to: date | None = None,
+        entity_type: AffectedEntityType | None = None,
+        entity_id: UUID | None = None,
+        run_id: UUID | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[list[CorporateActionLedgerRecord], int]:
+        """List corporate action ledger records paired with a total count inside an active UoW."""
+        items = await uow.corporate_actions.list_events(
+            source=source,
+            status=status,
+            action_type=action_type,
+            effective_from=effective_from,
+            effective_to=effective_to,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            run_id=run_id,
+            limit=limit,
+            offset=offset,
+        )
+        total = await uow.corporate_actions.count_events(
+            source=source,
+            status=status,
+            action_type=action_type,
+            effective_from=effective_from,
+            effective_to=effective_to,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            run_id=run_id,
+        )
+        return items, total
+
+    async def list_events_with_total(
+        self,
+        *,
+        source: str | None = None,
+        status: CorporateActionStatus | None = None,
+        action_type: CorporateActionType | None = None,
+        effective_from: date | None = None,
+        effective_to: date | None = None,
+        entity_type: AffectedEntityType | None = None,
+        entity_id: UUID | None = None,
+        run_id: UUID | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[list[CorporateActionLedgerRecord], int]:
+        """List corporate action ledger records paired with a snapshot-consistent total count."""
+        async with self._read_uow(repeatable_read=True) as uow:
+            return await self.list_events_with_total_in_uow(
+                uow,
+                source=source,
+                status=status,
+                action_type=action_type,
+                effective_from=effective_from,
+                effective_to=effective_to,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                run_id=run_id,
+                limit=limit,
+                offset=offset,
+            )
+
     async def get_event_in_uow(
         self,
         uow: SecurityMasterUnitOfWork,

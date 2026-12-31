@@ -253,8 +253,8 @@ class CorporateActionLedgerRepository(BaseRepository):
             for r in rows
         ]
 
-    async def list_events(
-        self,
+    @staticmethod
+    def _build_events_filter_sql(
         *,
         source: str | None = None,
         status: CorporateActionStatus | None = None,
@@ -264,13 +264,8 @@ class CorporateActionLedgerRepository(BaseRepository):
         entity_type: AffectedEntityType | None = None,
         entity_id: UUID | None = None,
         run_id: UUID | None = None,
-        limit: int = 100,
-        offset: int = 0,
-    ) -> list[CorporateActionLedgerRecord]:
-        if limit < 1:
-            raise InvalidQueryError("limit must be >= 1")
-        if offset < 0:
-            raise InvalidQueryError("offset must be >= 0")
+    ) -> tuple[str, dict[str, Any]]:
+        """Build shared WHERE clause and params for corporate action event list and count queries."""
         if (entity_type is None) != (entity_id is None):
             raise InvalidQueryError("entity_type and entity_id must be supplied together")
         if effective_from is not None and effective_to is not None and effective_from > effective_to:
@@ -279,7 +274,7 @@ class CorporateActionLedgerRepository(BaseRepository):
             )
 
         clauses: list[str] = []
-        params: dict[str, Any] = {"limit": limit, "offset": offset}
+        params: dict[str, Any] = {}
         if source is not None:
             clauses.append("e.source = %(source)s")
             params["source"] = source
@@ -314,6 +309,69 @@ class CorporateActionLedgerRepository(BaseRepository):
             params["entity_id"] = entity_id
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        return where_sql, params
+
+    async def count_events(
+        self,
+        *,
+        source: str | None = None,
+        status: CorporateActionStatus | None = None,
+        action_type: CorporateActionType | None = None,
+        effective_from: date | None = None,
+        effective_to: date | None = None,
+        entity_type: AffectedEntityType | None = None,
+        entity_id: UUID | None = None,
+        run_id: UUID | None = None,
+    ) -> int:
+        """Count corporate action ledger events matching the exact same filters as list_events."""
+        where_sql, params = self._build_events_filter_sql(
+            source=source,
+            status=status,
+            action_type=action_type,
+            effective_from=effective_from,
+            effective_to=effective_to,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            run_id=run_id,
+        )
+        query = f"""
+            SELECT COUNT(*)
+            FROM ingestion.corporate_action_event e
+            {where_sql}
+        """
+        return await self._fetch_count(query, params)
+
+    async def list_events(
+        self,
+        *,
+        source: str | None = None,
+        status: CorporateActionStatus | None = None,
+        action_type: CorporateActionType | None = None,
+        effective_from: date | None = None,
+        effective_to: date | None = None,
+        entity_type: AffectedEntityType | None = None,
+        entity_id: UUID | None = None,
+        run_id: UUID | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[CorporateActionLedgerRecord]:
+        if limit < 1:
+            raise InvalidQueryError("limit must be >= 1")
+        if offset < 0:
+            raise InvalidQueryError("offset must be >= 0")
+
+        where_sql, params = self._build_events_filter_sql(
+            source=source,
+            status=status,
+            action_type=action_type,
+            effective_from=effective_from,
+            effective_to=effective_to,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            run_id=run_id,
+        )
+        params["limit"] = limit
+        params["offset"] = offset
         prefixed_cols = ", ".join(f"e.{c.strip()}" for c in _EVENT_COLUMNS.split(","))
         query = f"""
             SELECT {prefixed_cols}

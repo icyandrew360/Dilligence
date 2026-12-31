@@ -76,6 +76,17 @@ class BaseRepository:
             await cur.execute(query, params)
             return await cur.fetchall()
 
+    async def _fetch_count(
+        self,
+        query: str | sql.Composed,
+        params: dict[str, Any] | Sequence[Any] | None = None,
+    ) -> int:
+        async with translate_pg_errors(), self._conn.cursor() as cur:
+            await cur.execute(query, params)
+            row = await cur.fetchone()
+            assert row is not None
+            return int(row[0])
+
     async def _patch_by_pk(
         self,
         *,

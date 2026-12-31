@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import ClassVar
 from uuid import UUID
+
+from pydantic import Field
 
 from sw.api.schemas.common import (
     ApiPatchModel,
@@ -84,3 +87,27 @@ class IssuerWithHistoryResponse(ApiResponseModel):
 
     issuer: Issuer
     history: IssuerHistory
+
+
+class IssuerSummaryResponse(ApiResponseModel):
+    """Issuer directory summary combining issuer metadata, active/PIT history, and instrument count."""
+
+    issuer_id: UUID
+    status: IssuerStatus
+    created_at: datetime
+    updated_at: datetime
+    legal_name: NonEmptyStr | None = None
+    cik: NonEmptyStr | None = None
+    country: UpperCodeStr | None = None
+    history_valid_from: date | None = None
+    history_valid_to: date | None = None
+    instrument_count: int = Field(ge=0)
+
+
+class IssuerSummaryPageResponse(ApiResponseModel):
+    """Paginated response envelope for GET /api/v1/issuers/summaries."""
+
+    items: list[IssuerSummaryResponse]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1)
+    offset: int = Field(ge=0)

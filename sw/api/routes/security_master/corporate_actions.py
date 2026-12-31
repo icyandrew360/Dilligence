@@ -6,7 +6,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 
 from sw.api.dependencies.security_master import CorporateActionSvcDep
 from sw.api.schemas.security_master.corporate_actions import (
@@ -55,6 +55,7 @@ async def replay_corporate_actions(
 
 @router.get("/events", response_model=list[CorporateActionLedgerRecord])
 async def list_corporate_action_events(
+    response: Response,
     svc: CorporateActionSvcDep,
     source: Annotated[str | None, Query()] = None,
     status: Annotated[CorporateActionStatus | None, Query()] = None,
@@ -68,7 +69,7 @@ async def list_corporate_action_events(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[CorporateActionLedgerRecord]:
     """List corporate action ledger events with optional entity, date, and status filters."""
-    return await svc.list_events(
+    items, total = await svc.list_events_with_total(
         source=source,
         status=status,
         action_type=action_type,
@@ -80,6 +81,8 @@ async def list_corporate_action_events(
         limit=limit,
         offset=offset,
     )
+    response.headers["X-Total-Count"] = str(total)
+    return items
 
 
 @router.get("/events/{event_id}", response_model=CorporateActionLedgerRecord)

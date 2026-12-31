@@ -311,6 +311,46 @@ class FilingRepository(BaseRepository):
             entity_label="Filing",
         )
 
+    @staticmethod
+    def _build_issuer_filings_filter_sql(
+        issuer_id: UUID,
+        *,
+        filing_type: str | None = None,
+        as_of: datetime | None = None,
+    ) -> tuple[str, dict[str, Any]]:
+        """Build shared WHERE clause and params for issuer filing list and count queries."""
+        params: dict[str, Any] = {"issuer_id": issuer_id}
+        clauses = ["issuer_id = %(issuer_id)s"]
+        if filing_type is not None:
+            params["filing_type"] = normalize_code(filing_type)
+            clauses.append("filing_type = %(filing_type)s")
+        if as_of is not None:
+            if as_of.tzinfo is None or as_of.utcoffset() is None:
+                raise InvalidQueryError("as_of must be a timezone-aware datetime")
+            params["as_of"] = as_of
+            clauses.append("accepted_at <= %(as_of)s")
+        return " AND ".join(clauses), params
+
+    async def count_filings_by_issuer(
+        self,
+        issuer_id: UUID,
+        *,
+        filing_type: str | None = None,
+        as_of: datetime | None = None,
+    ) -> int:
+        """Count filings for an issuer matching the exact same filters as list_by_issuer."""
+        where_sql, params = self._build_issuer_filings_filter_sql(
+            issuer_id,
+            filing_type=filing_type,
+            as_of=as_of,
+        )
+        query = f"""
+            SELECT COUNT(*)
+            FROM reference.filing
+            WHERE {where_sql}
+        """
+        return await self._fetch_count(query, params)
+
     async def list_by_issuer(
         self,
         issuer_id: UUID,
@@ -326,22 +366,13 @@ class FilingRepository(BaseRepository):
         if offset < 0:
             raise InvalidQueryError("offset must be >= 0")
 
-        params: dict[str, Any] = {
-            "issuer_id": issuer_id,
-            "limit": limit,
-            "offset": offset,
-        }
-        clauses = ["issuer_id = %(issuer_id)s"]
-        if filing_type is not None:
-            params["filing_type"] = normalize_code(filing_type)
-            clauses.append("filing_type = %(filing_type)s")
-        if as_of is not None:
-            if as_of.tzinfo is None or as_of.utcoffset() is None:
-                raise InvalidQueryError("as_of must be a timezone-aware datetime")
-            params["as_of"] = as_of
-            clauses.append("accepted_at <= %(as_of)s")
-
-        where_sql = " AND ".join(clauses)
+        where_sql, params = self._build_issuer_filings_filter_sql(
+            issuer_id,
+            filing_type=filing_type,
+            as_of=as_of,
+        )
+        params["limit"] = limit
+        params["offset"] = offset
         query = f"""
             SELECT {_FILING_COLUMNS}
             FROM reference.filing

@@ -203,6 +203,7 @@ async def test_openapi_schema_complete_contract() -> None:
         ("GET", "/health"),
         # Issuers
         ("GET", "/api/v1/issuers"),
+        ("GET", "/api/v1/issuers/summaries"),
         ("POST", "/api/v1/issuers"),
         ("POST", "/api/v1/issuers/with-history"),
         ("GET", "/api/v1/issuers/{issuer_id}"),
@@ -281,6 +282,8 @@ async def test_openapi_schema_complete_contract() -> None:
     assert "ProblemDetail" in schemas
     assert "HealthResponse" in schemas
     assert "FilingUpsertResponse" in schemas
+    assert "IssuerSummaryResponse" in schemas
+    assert "IssuerSummaryPageResponse" in schemas
 
     # PUT filing documents both 200 and 201
     put_responses = spec["paths"]["/api/v1/filings/by-accession/{accession_number}"]["put"][
