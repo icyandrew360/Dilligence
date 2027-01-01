@@ -3,6 +3,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react
 import { PointInTimeProvider, usePointInTime, withPreservedAsOf } from '@/core/context/PointInTimeContext';
 import { AppShell } from '@/core/layout/AppShell';
 import type { FeaturePlaceholderPageProps } from '@/core/layout/FeaturePlaceholderPage';
+import { CommandPalette } from '@/features/search';
 
 const LazyFeaturePlaceholderPage = lazy(
   () => import('@/core/layout/FeaturePlaceholderPage'),
@@ -67,7 +68,16 @@ export function AppRoutes({
   return (
     <PointInTimeProvider defaultCurationEnabled={defaultCurationEnabled}>
       <Routes>
-        <Route element={<AppShell healthPollIntervalMs={healthPollIntervalMs} />}>
+        <Route
+          element={
+            <AppShell
+              healthPollIntervalMs={healthPollIntervalMs}
+              renderCommandPalette={({ open, onClose }) => (
+                <CommandPalette open={open} onClose={onClose} />
+              )}
+            />
+          }
+        >
           <Route index element={<RootRedirect />} />
 
           {/* 01 Universe */}
