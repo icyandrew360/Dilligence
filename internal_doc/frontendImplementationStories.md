@@ -33,6 +33,8 @@ web/
 │   ├── core/                    # Domain-agnostic platform primitives (mirrors sw/core/)
 │   │   ├── api/
 │   │   │   ├── client.ts        # Typed fetch wrapper, X-Request-ID, RFC 9457 parser
+│   │   │   ├── health.ts        # Live GET /health polling & diagnostics summary
+│   │   │   ├── timeline.ts      # FE-17: Historical listing density for TimeMachineBar
 │   │   │   ├── problem.ts       # ApiProblemError & ProblemDetail types
 │   │   │   ├── queryClient.ts   # Shared TanStack Query defaults & retry policy
 │   │   │   └── generated/       # Auto-generated OpenAPI schema types (do not hand-edit)
@@ -115,10 +117,13 @@ flowchart TD
     BE01 --> FE14["FE-14: Filings Browser, PIT Cutoff & Curation"]
     BE01 --> FE15["FE-15: Corporate Action Ledger & Quarantine"]
 
+    BE02["BE-02: Historical Listing Timeline Density API"] --> FE17["FE-17: Dynamic Time Machine Frieze & Scrubber"]
+
     FE01 --> FE02["FE-02: App Shell, PIT Bar & Health"]
     FE01 --> FE03["FE-03: Shared Domain UI Kit"]
     FE02 --> FE04["FE-04: Global Cmd+K Search"]
     FE03 --> FE04
+    FE02 --> FE17
 
     FE02 --> FE05
     FE03 --> FE05
@@ -146,11 +151,12 @@ flowchart TD
 ```
 
 > [!TIP]
-> Implement **BE-01** first (or in parallel with **FE-01–FE-03**), so OpenAPI codegen immediately picks up `/api/v1/issuers/summaries`, CORS headers, and `X-Total-Count`. Once **BE-01** and **FE-01–FE-03** are complete, four independent tracks can run in parallel across separate chats:
+> Implement **BE-01** first (or in parallel with **FE-01–FE-03**), so OpenAPI codegen immediately picks up `/api/v1/issuers/summaries`, CORS headers, and `X-Total-Count`. Once **BE-01** and **FE-01–FE-03** are complete, five independent tracks can run in parallel across separate chats:
 > 1. **Entity Hierarchy** (`FE-05 → FE-06 / FE-07 → FE-08`)
 > 2. **Resolution** (`FE-09 → FE-10`)
 > 3. **Universe** (`FE-11`)
 > 4. **Search** (`FE-04`)
+> 5. **Dynamic Time Machine Frieze** (`BE-02 → FE-17`)
 
 ---
 
@@ -659,6 +665,76 @@ flowchart TD
 * **Acceptance Criteria**:
   * All 12 `CorporateActionType` forms pass client-side Zod validation matching backend discriminated union constraints (including `StatusUpdateEvent` target-status exclusivity and `SpinoffEvent` `child` XOR `child_spec`).
   * Dry-run executes with `dry_run: true` and renders the preview card without mutating caches; live commit invalidates affected query caches and displays the resulting ledger `event_id` / `run_id`.
+
+---
+
+### Epic 5: Dynamic Archival Time Machine Frieze
+
+---
+
+#### BE-02: Historical Listing Timeline Density Endpoint
+* **Depends on**: None (additive backend endpoint powering `FE-17`)
+* **Goal**: Expose a fast, survivorship-bias-free aggregate endpoint returning bucketed historical active listing (or instrument) counts from the earliest recorded listing through the current date so the global `TimeMachineBar` archival frieze reflects real Security Master history and automatically advances as years pass.
+* **Backend Endpoints Added**:
+  * `GET /api/v1/universe/timeline`
+    * Query parameters:
+      * `start_date: date | None = None` — optional inclusive start date (`YYYY-MM-DD`). When omitted, derived dynamically from `MIN(listed_date)` in `reference.listing` (snapped to January 1 of that earliest year), falling back to a default 10-year window ending on `end_date` when no listings exist yet.
+      * `end_date: date | None = None` — optional inclusive end date (`YYYY-MM-DD`), defaulting to today's UTC date (`datetime.now(UTC).date()`).
+      * `buckets: int = 48` — number of evenly spaced sample points across `[start_date, end_date]` (`ge=12`, `le=120`).
+      * `grain: UniverseGrain = UniverseGrain.LISTING` — count active exchange listings (`listing`) or distinct active instruments (`instrument`).
+    * Response shape (`UniverseTimelineResponse`): `{ start_date, end_date, earliest_listed_date, max_active_count, grain, buckets: [{ bucket_date, active_count }] }`.
+* **Files to Modify / Create**:
+  * [`sw/security_master/application/dto.py`](file:///Users/andrew/Work/Dilligence/sw/security_master/application/dto.py): Add pure `DomainModel` DTOs `UniverseTimelineBucket` and `UniverseTimeline` (zero `psycopg`/FastAPI imports).
+  * [`sw/security_master/persistence/queries/universe.py`](file:///Users/andrew/Work/Dilligence/sw/security_master/persistence/queries/universe.py): Add `query_timeline_density(...)` on `UniverseQueryGateway` that fetches `MIN(l.listed_date)` and computes active counts across evenly spaced bucket dates in a single PostgreSQL `generate_series` aggregation using the exact survivorship-bias-free predicate (`l.listed_date IS NOT NULL AND l.listed_date <= bucket_date AND (l.delisted_date IS NULL OR bucket_date < l.delisted_date)`), counting `COUNT(*)` for `listing` grain or `COUNT(DISTINCT l.instrument_id)` for `instrument` grain.
+  * [`sw/security_master/application/universe_service.py`](file:///Users/andrew/Work/Dilligence/sw/security_master/application/universe_service.py): Add `get_universe_timeline(start_date=None, end_date=None, *, buckets=48, grain=UniverseGrain.LISTING) -> UniverseTimeline` executed inside a single `repeatable_read=True` read UoW; raise `InvalidQueryError` if `start_date > end_date`.
+  * `sw/api/schemas/security_master/universe.py`: Create `UniverseTimelineBucketResponse(ApiResponseModel)` and `UniverseTimelineResponse(ApiResponseModel)` (must subclass `ApiResponseModel`, never domain/DTO models, per [`test_architecture_boundaries.py`](file:///Users/andrew/Work/Dilligence/tests/core/test_architecture_boundaries.py)).
+  * [`sw/api/routes/security_master/universe.py`](file:///Users/andrew/Work/Dilligence/sw/api/routes/security_master/universe.py): Mount `GET /api/v1/universe/timeline` returning `UniverseTimelineResponse`.
+  * [`tests/api/test_universe.py`](file:///Users/andrew/Work/Dilligence/tests/api/test_universe.py): Add integration tests covering IPO/delisting count evolution over time, `listing` vs. `instrument` grain, empty-database fallback, explicit `start_date`/`end_date`/`buckets` overrides, and `start_date > end_date` (`422`) validation.
+* **Design Considerations**:
+  * **Zero Hardcoded Years**: Never pin a fixed start or end year; default `end_date` to current UTC date and let `start_date` follow the database's earliest `listed_date` (or a rolling fallback when empty).
+  * **Single-Query Aggregation & Snapshot Consistency**: Compute `earliest_listed_date` and all bucket counts inside one `repeatable_read=True` read UoW using SQL `generate_series` rather than issuing `N` separate `query_active_universe` calls.
+  * **Survivorship-Bias-Free Semantics**: Filter strictly on `listed_date` and `delisted_date` (never on current `status`), matching every other `UniverseService` query.
+  * **Architecture Guardrails**: Run `pytest tests/core/test_architecture_boundaries.py` and `ruff check sw tests` to verify zero layer violations.
+* **Acceptance Criteria**:
+  * `GET /api/v1/universe/timeline` returns chronologically ordered `buckets` spanning `start_date` through `end_date` with accurate active listing and distinct instrument counts across additions and delistings.
+  * On an empty `reference.listing` table, the endpoint returns HTTP `200` with `earliest_listed_date: null`, `max_active_count: 0`, and zero-count buckets over a valid fallback range.
+  * Invalid query bounds (`start_date > end_date`, `buckets < 12`, or `buckets > 120`) return RFC 9457 `422`.
+  * All existing unit, integration, and architecture-boundary tests continue to pass.
+
+---
+
+#### FE-17: Dynamic Time Machine Archival Frieze, Hover Tooltips & Click-to-Jump Scrubber
+* **Depends on**: `BE-02`, `FE-02`
+* **Goal**: Replace the static `2000–2027` decorative bar array in `TimeMachineBar` with real historical listing-density data from `GET /api/v1/universe/timeline`, dynamic year labels that advance automatically as years progress, hover/focus tooltips showing exact bucket counts, and click-to-jump Point-in-Time scrubbing.
+* **Backend Endpoints**:
+  * `GET /api/v1/universe/timeline` (from `BE-02`)
+* **Files to Create / Modify**:
+  * `web/src/core/api/generated/schema.d.ts` (regenerate via `npm run gen:api` to pick up `UniverseTimelineResponse` and `UniverseTimelineBucketResponse`)
+  * `web/src/core/api/timeline.ts` (`fetchUniverseTimeline`, `useUniverseTimelineQuery`, plus pure date-axis helpers `computeTimelinePercent(isoDate, startDate, endDate)` and `buildTimelineYearTicks(startDate, endDate)`)
+  * `web/src/core/layout/TimeMachineBar.tsx` (consume `useUniverseTimelineQuery()`, remove hardcoded `TIMELINE_START_YEAR`, `TIMELINE_END_YEAR`, `TIMELINE_TICKS`, and `ARCHIVAL_FRIEZE_HEIGHTS`, render proportionally scaled interactive density bars with hover/focus tooltips and click-to-jump scrubbing, proportionally positioned dynamic year tick labels, and aligned vermilion `as_of` cursor)
+  * `web/tests/core/timeMachineBar.test.tsx` (Vitest + MSW tests for dynamic years, bar scaling, hover/focus tooltips, click-to-jump `?as_of` sync, empty-DB fallback, and error resilience)
+  * `web/tests/core/appShell.test.tsx` (register default MSW handler for `GET /api/v1/universe/timeline` so existing shell tests remain deterministic)
+* **Reusable Primitives Introduced**:
+  * `useUniverseTimelineQuery()` in `web/src/core/api/timeline.ts`, keyed under `[...rootQueryKeys.universe, 'timeline', params]` with a long `staleTime` (e.g., 5 minutes) so downstream mutations in `FE-08` (listing create/delist) and `FE-16` (corporate actions) that invalidate `rootQueryKeys.universe` automatically refresh the archival frieze.
+  * Pure temporal-scale projection helpers (`computeTimelinePercent`, `buildTimelineYearTicks`) reusable across core shell components.
+* **Design Considerations**:
+  * **Strict `core/` Architecture Boundary**: Per Section 1.3 and `web/eslint.config.js`, `web/src/core/` may **never** import from `web/src/components/` or `web/src/features/`. Place the API client/query hook in `web/src/core/api/timeline.ts` (alongside `health.ts`) and build the frieze hover/focus tooltip self-contained inside `TimeMachineBar.tsx` (using Helvetica Archive ivory/carbon-ink hairline styling) rather than importing `@/components/ui/Tooltip`.
+  * **Dynamic Horizon & Proportional Axis Alignment**:
+    * Derive `[startDate, endDate]` from the API response (falling back to `[currentYear - 10]-01-01` → `todayIsoDate()` while loading or if the request fails — zero hardcoded year literals).
+    * Position both year tick labels (`left: ${tick.pct}%`) and the vermilion `as_of` cursor using exact timestamp math (`(dateMs - startMs) / (endMs - startMs) * 100`) instead of `justify-between`, selecting a clean year cadence (e.g., 1, 2, 4, 5, or 10-year step based on total span) while avoiding overlapping labels at the right edge.
+  * **Interactive Click-to-Jump & Hover/Focus Tooltips**:
+    * Remove `aria-hidden="true"` from the frieze and render each bucket as a keyboard-accessible `<button>` with descriptive `aria-label` (e.g., `Jump to 2019-06-15 · 4,120 active listings`).
+    * Clicking a bar calls `setAsOfDate(bucket.bucket_date)` (updating `?as_of=YYYY-MM-DD` via `usePointInTime()`).
+    * Hovering or keyboard-focusing a bar highlights it in crisp carbon ink / vermilion accent and shows a compact Helvetica Archive tooltip (ivory surface, `1px` ink border, tabular monospace `YYYY-MM-DD` and formatted `N active listings`) clamped inside the frieze bounds so it never clips off-screen.
+  * **Graceful Empty, Loading & Error States**:
+    * When `max_active_count === 0` (fresh/empty database), render minimal `2px` baseline bars so tooltips (`0 active listings`), year labels, and click-to-jump still work cleanly.
+    * When loading or on network error, render a subtle neutral baseline scale without firing noisy error banners in the persistent top bar; the `<input type="date">` remains fully operational.
+* **Acceptance Criteria**:
+  * `TimeMachineBar` loads bucketed counts from `GET /api/v1/universe/timeline`, scales bar heights proportionally to `active_count / max_active_count`, and dynamically updates year ticks for future horizons (verified in unit tests with a mocked response extending into `2032`).
+  * Hovering or focusing a bar renders a tooltip with its exact `bucket_date` and formatted `active_count`, and hides it on pointer leave / blur.
+  * Clicking a bar sets `?as_of=<bucket_date>`, enters Historical PIT mode (`data-pit-mode="historical"`), and aligns the vermilion vertical cursor to the corresponding proportional position on the axis.
+  * Empty-DB (`max_active_count === 0`) and failed API responses degrade cleanly without throwing or disabling manual date entry.
+  * `npm run build`, `npm run lint`, and `npm test` pass with zero `core/` import-boundary violations.
 
 ---
 
