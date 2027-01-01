@@ -148,6 +148,9 @@ flowchart TD
     FE07 --> FE15
     FE08 --> FE15
     FE15 --> FE16["FE-16: CA 12-Type Wizard & Batch Replay"]
+
+    classDef completed fill:#E6F4EA,stroke:#0F766E,color:#1C1B18,stroke-width:2px
+    class BE01,FE01,FE02,FE03,FE04 completed
 ```
 
 > [!TIP]
@@ -166,7 +169,8 @@ flowchart TD
 
 ---
 
-#### BE-01: Frontend-Readiness Backend Prerequisites (CORS, Issuer Summaries & Pagination Headers)
+#### BE-01: Frontend-Readiness Backend Prerequisites (CORS, Issuer Summaries & Pagination Headers) [COMPLETED]
+* **Status**: Completed
 * **Depends on**: None (small, non-breaking backend prerequisite for `FE-01`, `FE-04`, `FE-05`, `FE-14`, `FE-15`)
 * **Goal**: Make the FastAPI server browser-ready and eliminate N+1 directory queries / blind offset pagination without breaking any existing API routes, schemas, or integration tests.
 * **Backend Endpoints Added / Enhanced**:
@@ -200,7 +204,8 @@ flowchart TD
 
 ---
 
-#### FE-01: Frontend Workspace Scaffold, OpenAPI Typegen & Typed HTTP Client
+#### FE-01: Frontend Workspace Scaffold, OpenAPI Typegen & Typed HTTP Client [COMPLETED]
+* **Status**: Completed
 * **Depends on**: `BE-01` (recommended first so OpenAPI schema includes `/issuers/summaries` and CORS is active; can also start in parallel using Vite proxy)
 * **Goal**: Establish the `web/` workspace, build/test toolchain, automated OpenAPI type generation from FastAPI, typed HTTP client with RFC 9457 error parsing, and ESLint architectural boundaries.
 * **Backend Endpoints**: `GET /`, `GET /openapi.json` (dev/codegen)
@@ -226,7 +231,8 @@ flowchart TD
 
 ---
 
-#### FE-02: Application Shell, Global Point-in-Time ("Time Machine") Context & System Health Drawer
+#### FE-02: Application Shell, Global Point-in-Time ("Time Machine") Context & System Health Drawer [COMPLETED]
+* **Status**: Completed
 * **Depends on**: `FE-01`
 * **Goal**: Build the persistent navigation layout, URL-synced global `as_of` date context, read/curate workspace mode switch, and live backend health monitor.
 * **Backend Endpoints**: `GET /`, `GET /health` ([`health.py`](file:///Users/andrew/Work/Dilligence/sw/api/routes/health.py))
@@ -252,7 +258,8 @@ flowchart TD
 
 ---
 
-#### FE-03: Shared Domain Design System & Temporal UI Primitives
+#### FE-03: Shared Domain Design System & Temporal UI Primitives [COMPLETED]
+* **Status**: Completed
 * **Depends on**: `FE-01`
 * **Goal**: Create the reusable cross-feature UI component library tailored to bi-temporal Security Master data so every downstream story shares consistent visual semantics and behavior.
 * **Backend Endpoints**: None (uses generated OpenAPI enums & `ProblemDetail` schema)
@@ -285,7 +292,8 @@ flowchart TD
 
 ---
 
-#### FE-04: Global Quick-Jump Command Palette (`Cmd+K`)
+#### FE-04: Global Quick-Jump Command Palette (`Cmd+K`) [COMPLETED]
+* **Status**: Completed
 * **Depends on**: `FE-02`, `FE-03`
 * **Goal**: Provide instant universal lookup from anywhere in the app to jump directly to an Issuer, Instrument, or Listing using any external identifier, ticker, CIK, or company name.
 * **Backend Endpoints**:
