@@ -38,7 +38,7 @@ test-fast:
 lint:
 	ruff check sw tests
 
-web-dev:
+preview:
 	npm --prefix web run dev
 
 web-build:

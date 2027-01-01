@@ -2,7 +2,7 @@
 
 > [!IMPORTANT]
 > **How to use this document in a new chat session:**
-> Hand a fresh agent **Section 1 (Architecture & Cohesion Contract)** plus **one Story (e.g., `FE-07`)**. Every story specifies its exact dependencies, backend endpoints, file paths, reusable components to consume vs. create, cache invalidation rules, edge cases, and acceptance criteria so work across separate chats stays cohesive.
+> Hand a fresh agent **Section 1 (Architecture & Cohesion Contract)**, the **Visual Design Reference** ([`internal_doc/design/helveticaArchiveDesignSystem.md`](design/helveticaArchiveDesignSystem.md) + [`helvetica_archive_fe02_reference.jpg`](design/helvetica_archive_fe02_reference.jpg)), plus **one Story (e.g., `FE-07`)**. Every story specifies its exact dependencies, backend endpoints, file paths, reusable components to consume vs. create, cache invalidation rules, edge cases, and acceptance criteria so work across separate chats stays cohesive.
 
 ---
 
@@ -15,7 +15,7 @@ To mirror the strict typing, vertical-slice modularity, and testability of `sw/`
 * **Routing**: React Router v7 (data/URL-param driven routes so every view is deep-linkable)
 * **Server State**: TanStack Query v5 (centralized query key factories + deterministic invalidation)
 * **API Types**: `openapi-typescript` generated directly from FastAPI's `/openapi.json` (zero hand-duplicated DTOs)
-* **UI Primitives & Styling**: Tailwind CSS + shadcn/ui (Radix primitives) for accessible forms, dialogs, drawers, tabs, and command palette
+* **UI Primitives & Styling**: Tailwind CSS + shadcn/ui (Radix primitives) styled strictly to the **Helvetica Archive** design language ([`internal_doc/design/helveticaArchiveDesignSystem.md`](design/helveticaArchiveDesignSystem.md), visual mockup [`helvetica_archive_fe02_reference.jpg`](design/helvetica_archive_fe02_reference.jpg)) for accessible forms, dialogs, drawers, tabs, and command palette
 * **Data Grids**: TanStack Table v8 (+ TanStack Virtual for 1,000+ row batch/universe grids)
 * **Forms & Validation**: React Hook Form + Zod (mirroring Pydantic constraints like `valid_from < valid_to`, uppercase codes, `Decimal >= 0`)
 * **Graph & Charts**: React Flow (for Corporate-Action Lineage DAGs) + Recharts (for Universe composition/turnover & Replay metrics)
@@ -241,7 +241,8 @@ flowchart TD
   * Reserve disabled/coming-soon sidebar nav items under a "Platform Roadmap" section for Prices, Fundamentals, and Ingestion Runs per [`systemArchitecture.md`](file:///Users/andrew/Work/Dilligence/internal_doc/systemArchitecture.md).
 * **Acceptance Criteria**:
   * Changing the global `as_of` date updates `?as_of=YYYY-MM-DD` in the URL and persists across sidebar navigation.
-  * Health pill displays green/red state and opens a drawer showing per-service `ok`, `latency_ms`, and `error` for both healthy (`200`) and degraded (`503`) MSW responses.
+  * Health opens a drawer showing per-service `ok`, `latency_ms`, and `error` for both healthy (`200`) and degraded (`503`) MSW responses.
+  * Health state should be small and unassuming, do not give it an explicit pill.
 
 ---
 
@@ -666,4 +667,4 @@ flowchart TD
 When starting a new chat to implement one story, you can paste:
 
 > Implement **Story `BE-01`** (or **`FE-XX`**) from `internal_doc/frontendImplementationStories.md`.
-> Follow **Section 1 (Architecture & Cohesion Contract)** strictly (for backend stories, follow `sw/` vertical-slice boundaries verified by `pytest tests/core/test_architecture_boundaries.py`; for frontend stories, reuse existing components from `web/src/components/` and `web/src/core/`, keep feature internals encapsulated behind `web/src/features/<feature>/index.ts`, use the OpenAPI-generated types in `web/src/core/api/generated/schema.d.ts`, and include Vitest + MSW unit tests covering the story's acceptance criteria).
+> Follow **Section 1 (Architecture & Cohesion Contract)** and the **Helvetica Archive** visual design reference (`internal_doc/design/helveticaArchiveDesignSystem.md` + `internal_doc/design/helvetica_archive_fe02_reference.jpg`) strictly (for backend stories, follow `sw/` vertical-slice boundaries verified by `pytest tests/core/test_architecture_boundaries.py`; for frontend stories, reuse existing components from `web/src/components/` and `web/src/core/`, keep feature internals encapsulated behind `web/src/features/<feature>/index.ts`, use the OpenAPI-generated types in `web/src/core/api/generated/schema.d.ts`, and include Vitest + MSW unit tests covering the story's acceptance criteria).

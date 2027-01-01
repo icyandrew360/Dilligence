@@ -1,1 +1,72 @@
 @import "tailwindcss";
+
+/*
+ * Helvetica Archive Design System Tokens
+ * Canonical visual reference: internal_doc/design/helveticaArchiveDesignSystem.md
+ */
+:root {
+  --bg-vellum: #F6F3EC;
+  --bg-ivory: #FCFBF8;
+  --bg-pit-wash: #EFE5CF;
+
+  --ink-primary: #1C1B18;
+  --ink-secondary: #57534E;
+  --ink-muted: #8C857B;
+
+  --rule-hairline: #D8D2C5;
+  --rule-strong: #1C1B18;
+
+  --accent-vermilion: #D9381E;
+  --accent-cobalt: #1D4ED8;
+  --accent-teal: #0F766E;
+  --accent-ochre: #C27803;
+}
+
+@theme {
+  --color-vellum: #F6F3EC;
+  --color-ivory: #FCFBF8;
+  --color-pit-wash: #EFE5CF;
+
+  --color-ink-primary: #1C1B18;
+  --color-ink-secondary: #57534E;
+  --color-ink-muted: #8C857B;
+
+  --color-rule-hairline: #D8D2C5;
+  --color-rule-strong: #1C1B18;
+
+  --color-vermilion: #D9381E;
+  --color-cobalt: #1D4ED8;
+  --color-teal: #0F766E;
+  --color-ochre: #C27803;
+
+  --font-serif: "Instrument Serif", "Newsreader", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-vellum);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  button:not(:disabled),
+  a[href],
+  input[type="date"] {
+    cursor: pointer;
+  }
+}
+
+.tabular-nums-strict {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Double editorial hairline separator (two 1px rules 3px apart) */
+.editorial-double-rule {
+  height: 5px;
+  border-top: 1px solid var(--rule-hairline);
+  border-bottom: 1px solid var(--rule-hairline);
+}
