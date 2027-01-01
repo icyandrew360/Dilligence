@@ -662,9 +662,4 @@ flowchart TD
 
 ---
 
-## 4. Prompt Template for Picking Up a Single Story in a New Chat
 
-When starting a new chat to implement one story, you can paste:
-
-> Implement **Story `BE-01`** (or **`FE-XX`**) from `internal_doc/frontendImplementationStories.md`.
-> Follow **Section 1 (Architecture & Cohesion Contract)** and the **Helvetica Archive** visual design reference (`internal_doc/design/helveticaArchiveDesignSystem.md` + `internal_doc/design/helvetica_archive_fe02_reference.jpg`) strictly (for backend stories, follow `sw/` vertical-slice boundaries verified by `pytest tests/core/test_architecture_boundaries.py`; for frontend stories, reuse existing components from `web/src/components/` and `web/src/core/`, keep feature internals encapsulated behind `web/src/features/<feature>/index.ts`, use the OpenAPI-generated types in `web/src/core/api/generated/schema.d.ts`, and include Vitest + MSW unit tests covering the story's acceptance criteria).
