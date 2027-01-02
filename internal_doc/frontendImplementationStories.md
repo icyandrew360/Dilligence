@@ -154,7 +154,7 @@ flowchart TD
     FE15 --> FE16["FE-16: CA 12-Type Wizard & Batch Replay"]
 
     classDef completed fill:#E6F4EA,stroke:#0F766E,color:#1C1B18,stroke-width:2px
-    class BE01,FE01,FE02,FE03,FE04,FE05 completed
+    class BE01,BE02,FE01,FE02,FE03,FE04,FE05 completed
 ```
 
 > [!TIP]
@@ -702,8 +702,9 @@ flowchart TD
 
 ---
 
-#### BE-02: Historical Listing Timeline Density Endpoint
+#### BE-02: Historical Listing Timeline Density Endpoint [COMPLETED]
 * **Linear Issue**: `ICY-16`
+* **Status**: Completed
 * **Depends on**: None (additive backend endpoint powering `FE-17`)
 * **Goal**: Expose a fast, survivorship-bias-free aggregate endpoint returning bucketed historical active listing (or instrument) counts from the earliest recorded listing through the current date so the global `TimeMachineBar` archival frieze reflects real Security Master history and automatically advances as years pass.
 * **Backend Endpoints Added**:

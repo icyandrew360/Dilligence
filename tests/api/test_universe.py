@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime
+
 import httpx
 import pytest
+from psycopg import AsyncConnection
 
 from sw.api.errors import PROBLEM_MEDIA_TYPE
 
@@ -243,3 +246,201 @@ async def test_universe_snapshot_range_diff_and_grain_filters(
     assert empty_ex.status_code == 422
     assert empty_ex.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
     assert empty_ex.json()["code"] == "validation_error"
+
+
+async def _clear_listings(db_conn: AsyncConnection) -> None:
+    """Clear reference.listing inside the rolled-back test transaction for deterministic counts."""
+    async with db_conn.cursor() as cur:
+        await cur.execute("DELETE FROM reference.listing_ticker")
+        await cur.execute("DELETE FROM reference.listing_identifier")
+        await cur.execute("DELETE FROM reference.listing")
+
+
+async def test_universe_timeline_density_evolution_grains_and_overrides(
+    client: httpx.AsyncClient,
+    db_conn: AsyncConnection,
+    uid: UniqueFactory,
+) -> None:
+    await _clear_listings(db_conn)
+    s = await _seed_universe(client, uid)
+
+    # Also add edge-case listings that must be ignored:
+    # - NULL listed_date
+    # - empty half-open interval (listed_date == delisted_date)
+    null_date_resp = await client.post(
+        f"/api/v1/instruments/{s['surv_inst']}/listings",
+        json={
+            "exchange": uid.exchange("N"),
+            "currency": "USD",
+            "is_primary": False,
+            "listed_date": None,
+        },
+    )
+    assert null_date_resp.status_code == 201
+
+    empty_interval_resp = await client.post(
+        f"/api/v1/instruments/{s['surv_inst']}/listings",
+        json={
+            "exchange": uid.exchange("E"),
+            "currency": "USD",
+            "is_primary": False,
+            "listed_date": "2010-03-01",
+            "delisted_date": "2010-03-01",
+            "delisting_reason": "voluntary",
+        },
+    )
+    assert empty_interval_resp.status_code == 201
+
+    # Seeded valid listings in reference.listing:
+    # - surv:     [2018-01-01, inf)  (inst1)
+    # - surv_alt: [2018-06-01, inf)  (inst1 — dual-listed!)
+    # - acqd:     [2018-01-01, 2021-07-01) (inst2, delisted via merger)
+    # - newc:     [2022-01-15, inf)  (inst3)
+    #
+    # Default query (omitted start_date/end_date/buckets/grain):
+    # - start_date snapped to 2018-01-01 (ignoring 2010 empty interval)
+    # - end_date defaults to UTC today
+    # - 48 chronological buckets
+    today_utc = datetime.now(UTC).date()
+    default_resp = await client.get("/api/v1/universe/timeline")
+    assert default_resp.status_code == 200
+    default_body = default_resp.json()
+    assert default_body["earliest_listed_date"] == "2018-01-01"
+    assert default_body["start_date"] == "2018-01-01"
+    assert default_body["end_date"] == today_utc.isoformat()
+    assert default_body["grain"] == "listing"
+    assert default_body["max_active_count"] == 3
+    assert len(default_body["buckets"]) == 48
+    bucket_dates = [b["bucket_date"] for b in default_body["buckets"]]
+    assert bucket_dates == sorted(bucket_dates)
+    assert bucket_dates[0] == "2018-01-01"
+    assert bucket_dates[-1] == today_utc.isoformat()
+
+    # Explicit window [2018-01-01, 2023-07-01] with 12 buckets (half-year cadence):
+    # Verify exact IPO & delisting count evolution for listing grain vs instrument grain.
+    listing_resp = await client.get(
+        "/api/v1/universe/timeline",
+        params={
+            "start_date": "2018-01-01",
+            "end_date": "2023-07-01",
+            "buckets": 12,
+            "grain": "listing",
+        },
+    )
+    assert listing_resp.status_code == 200
+    listing_body = listing_resp.json()
+    assert listing_body["start_date"] == "2018-01-01"
+    assert listing_body["end_date"] == "2023-07-01"
+    assert listing_body["earliest_listed_date"] == "2018-01-01"
+    assert listing_body["grain"] == "listing"
+    assert listing_body["max_active_count"] == 3
+    assert len(listing_body["buckets"]) == 12
+
+    def _expected_listing_count(d: date) -> int:
+        count = 0
+        if d >= date(2018, 1, 1):
+            count += 1  # surv
+        if d >= date(2018, 6, 1):
+            count += 1  # surv_alt
+        if date(2018, 1, 1) <= d < date(2021, 7, 1):
+            count += 1  # acqd
+        if d >= date(2022, 1, 15):
+            count += 1  # newc
+        return count
+
+    def _expected_instrument_count(d: date) -> int:
+        count = 0
+        if d >= date(2018, 1, 1):
+            count += 1  # inst1 (surv + surv_alt deduplicated)
+        if date(2018, 1, 1) <= d < date(2021, 7, 1):
+            count += 1  # inst2 (acqd)
+        if d >= date(2022, 1, 15):
+            count += 1  # inst3 (newc)
+        return count
+
+    for bucket in listing_body["buckets"]:
+        d = date.fromisoformat(bucket["bucket_date"])
+        assert bucket["active_count"] == _expected_listing_count(d)
+
+    # Confirm listing counts actually fluctuate across IPOs/delistings (2 -> 3 -> 2 -> 3)
+    listing_counts = [b["active_count"] for b in listing_body["buckets"]]
+    assert listing_counts[0] == 2  # 2018-01-01: surv + acqd
+    assert 3 in listing_counts  # 2018-06-01..2021-06-30: surv + surv_alt + acqd
+    assert any(
+        b["active_count"] == 2
+        for b in listing_body["buckets"]
+        if "2021-07-01" <= b["bucket_date"] < "2022-01-15"
+    )
+    assert listing_counts[-1] == 3  # 2023-07-01: surv + surv_alt + newc
+
+    # Distinct instrument grain deduplicates dual-listed inst1
+    inst_resp = await client.get(
+        "/api/v1/universe/timeline",
+        params={
+            "start_date": "2018-01-01",
+            "end_date": "2023-07-01",
+            "buckets": 12,
+            "grain": "instrument",
+        },
+    )
+    assert inst_resp.status_code == 200
+    inst_body = inst_resp.json()
+    assert inst_body["grain"] == "instrument"
+    assert inst_body["max_active_count"] == 2
+    assert len(inst_body["buckets"]) == 12
+    for bucket in inst_body["buckets"]:
+        d = date.fromisoformat(bucket["bucket_date"])
+        assert bucket["active_count"] == _expected_instrument_count(d)
+
+    # When start_date is omitted and end_date precedes earliest_listed_date, fall back cleanly
+    pre_history_resp = await client.get(
+        "/api/v1/universe/timeline",
+        params={"end_date": "2015-06-30", "buckets": 12},
+    )
+    assert pre_history_resp.status_code == 200
+    pre_body = pre_history_resp.json()
+    assert pre_body["earliest_listed_date"] == "2018-01-01"
+    assert pre_body["start_date"] == "2005-01-01"
+    assert pre_body["end_date"] == "2015-06-30"
+    assert pre_body["max_active_count"] == 0
+    assert all(b["active_count"] == 0 for b in pre_body["buckets"])
+
+
+async def test_universe_timeline_empty_database_and_validation_errors(
+    client: httpx.AsyncClient,
+    db_conn: AsyncConnection,
+) -> None:
+    await _clear_listings(db_conn)
+
+    today_utc = datetime.now(UTC).date()
+    empty_resp = await client.get("/api/v1/universe/timeline")
+    assert empty_resp.status_code == 200
+    body = empty_resp.json()
+    assert body["earliest_listed_date"] is None
+    assert body["max_active_count"] == 0
+    assert body["grain"] == "listing"
+    assert body["end_date"] == today_utc.isoformat()
+    assert body["start_date"] == date(today_utc.year - 10, 1, 1).isoformat()
+    assert len(body["buckets"]) == 48
+    assert body["buckets"][0]["bucket_date"] == body["start_date"]
+    assert body["buckets"][-1]["bucket_date"] == body["end_date"]
+    assert all(b["active_count"] == 0 for b in body["buckets"])
+
+    # Invalid query bounds -> RFC 9457 422
+    bad_dates = await client.get(
+        "/api/v1/universe/timeline",
+        params={"start_date": "2024-01-01", "end_date": "2023-01-01"},
+    )
+    assert bad_dates.status_code == 422
+    assert bad_dates.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+    assert bad_dates.json()["code"] == "validation_error"
+
+    too_few = await client.get("/api/v1/universe/timeline", params={"buckets": 11})
+    assert too_few.status_code == 422
+    assert too_few.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+    assert too_few.json()["code"] == "validation_error"
+
+    too_many = await client.get("/api/v1/universe/timeline", params={"buckets": 121})
+    assert too_many.status_code == 422
+    assert too_many.headers["content-type"].startswith(PROBLEM_MEDIA_TYPE)
+    assert too_many.json()["code"] == "validation_error"

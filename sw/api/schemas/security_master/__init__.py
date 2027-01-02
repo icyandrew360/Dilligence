@@ -58,6 +58,10 @@ from sw.api.schemas.security_master.resolution import (
     IdentifierLookupItem,
     TickerLookupItem,
 )
+from sw.api.schemas.security_master.universe import (
+    UniverseTimelineBucketResponse,
+    UniverseTimelineResponse,
+)
 
 __all__ = [
     "MAX_CORPORATE_ACTION_BATCH_SIZE",
@@ -102,5 +106,7 @@ __all__ = [
     "SecurityIdentifierCreateRequest",
     "SecurityIdentifierTransitionRequest",
     "TickerLookupItem",
+    "UniverseTimelineBucketResponse",
+    "UniverseTimelineResponse",
 ]
 

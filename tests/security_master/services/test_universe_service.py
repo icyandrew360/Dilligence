@@ -376,3 +376,32 @@ async def test_filters_pit_country_instrument_grain_and_polars_export(
         await universe_svc.get_universe_over_range(date(2022, 1, 1), date(2021, 1, 1))
     with pytest.raises(ValueError):
         await universe_svc.diff_universe(date(2022, 1, 1), date(2021, 1, 1))
+    with pytest.raises(ValueError):
+        await universe_svc.get_universe_timeline(date(2022, 1, 1), date(2021, 1, 1))
+    with pytest.raises(ValueError):
+        await universe_svc.get_universe_timeline(buckets=11)
+    with pytest.raises(ValueError):
+        await universe_svc.get_universe_timeline(buckets=121)
+
+    # Timeline density over the dual-listed issuer (listing vs instrument grain)
+    timeline_listing = await universe_svc.get_universe_timeline(
+        date(2015, 1, 1),
+        date(2025, 1, 1),
+        buckets=12,
+        grain=UniverseGrain.LISTING,
+    )
+    assert timeline_listing.start_date == date(2015, 1, 1)
+    assert timeline_listing.end_date == date(2025, 1, 1)
+    assert timeline_listing.grain == UniverseGrain.LISTING
+    assert len(timeline_listing.buckets) == 12
+    assert timeline_listing.max_active_count >= 3
+
+    timeline_inst = await universe_svc.get_universe_timeline(
+        date(2015, 1, 1),
+        date(2025, 1, 1),
+        buckets=12,
+        grain=UniverseGrain.INSTRUMENT,
+    )
+    assert timeline_inst.grain == UniverseGrain.INSTRUMENT
+    assert len(timeline_inst.buckets) == 12
+    assert timeline_inst.max_active_count <= timeline_listing.max_active_count

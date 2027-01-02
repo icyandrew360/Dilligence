@@ -293,6 +293,24 @@ class UniverseDiff(DomainModel):
     retained_count: int = 0
 
 
+class UniverseTimelineBucket(DomainModel):
+    """Single sampled date bucket with survivorship-bias-free active count."""
+
+    bucket_date: date
+    active_count: int = Field(ge=0)
+
+
+class UniverseTimeline(DomainModel):
+    """Bucketed historical listing/instrument density across a point-in-time horizon."""
+
+    start_date: date
+    end_date: date
+    earliest_listed_date: date | None = None
+    max_active_count: int = Field(default=0, ge=0)
+    grain: UniverseGrain = UniverseGrain.LISTING
+    buckets: tuple[UniverseTimelineBucket, ...] = ()
+
+
 # ---------------------------------------------------------------------------
 # Corporate Actions Replay DTOs
 # ---------------------------------------------------------------------------

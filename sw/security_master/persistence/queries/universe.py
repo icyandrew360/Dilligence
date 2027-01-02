@@ -24,6 +24,16 @@ class ListingExitRow(DomainModel):
     delisting_reason: DelistingReason | None = None
 
 
+class TimelineDensityRow(DomainModel):
+    """Single aggregated bucket row returned by the historical universe timeline query."""
+
+    earliest_listed_date: date | None = None
+    start_date: date
+    end_date: date
+    bucket_date: date
+    active_count: int
+
+
 class UniverseQueryGateway:
     """Read-only SQL gateway executing PIT universe snapshot, range, and exit queries."""
 
@@ -302,5 +312,98 @@ class UniverseQueryGateway:
             await cur.execute(
                 query,
                 {"listing_ids": list(listing_ids), "to_date": to_date},
+            )
+            return await cur.fetchall()
+
+    async def query_timeline_density(
+        self,
+        *,
+        start_date: date | None = None,
+        end_date: date,
+        buckets: int = 48,
+        grain: UniverseGrain = UniverseGrain.LISTING,
+    ) -> list[TimelineDensityRow]:
+        """Compute active listing/instrument counts across evenly spaced historical buckets."""
+        count_expr = (
+            "COUNT(DISTINCT l.instrument_id)::integer"
+            if grain == UniverseGrain.INSTRUMENT
+            else "COUNT(l.listing_id)::integer"
+        )
+        query = f"""
+            WITH bounds AS (
+                SELECT
+                    MIN(l.listed_date) FILTER (
+                        WHERE l.listed_date IS NOT NULL
+                          AND (l.delisted_date IS NULL OR l.listed_date < l.delisted_date)
+                    ) AS earliest_listed_date
+                FROM reference.listing l
+            ),
+            resolved_bounds AS (
+                SELECT
+                    earliest_listed_date,
+                    COALESCE(
+                        %(start_date)s::date,
+                        CASE
+                            WHEN earliest_listed_date IS NOT NULL
+                                 AND date_trunc('year', earliest_listed_date)::date
+                                     <= %(end_date)s::date
+                            THEN date_trunc('year', earliest_listed_date)::date
+                            ELSE make_date(
+                                GREATEST(1, EXTRACT(YEAR FROM %(end_date)s::date)::integer - 10),
+                                1,
+                                1
+                            )
+                        END
+                    ) AS effective_start_date,
+                    %(end_date)s::date AS effective_end_date
+                FROM bounds
+            ),
+            series AS (
+                SELECT
+                    rb.earliest_listed_date,
+                    rb.effective_start_date,
+                    rb.effective_end_date,
+                    idx,
+                    (
+                        rb.effective_start_date
+                        + ROUND(
+                            (rb.effective_end_date - rb.effective_start_date)::numeric
+                            * idx::numeric
+                            / GREATEST(%(buckets)s - 1, 1)::numeric
+                        )::integer
+                    ) AS bucket_date
+                FROM resolved_bounds rb
+                CROSS JOIN generate_series(0, %(buckets)s - 1) AS idx
+            )
+            SELECT
+                s.earliest_listed_date,
+                s.effective_start_date AS start_date,
+                s.effective_end_date AS end_date,
+                s.bucket_date,
+                {count_expr} AS active_count
+            FROM series s
+            LEFT JOIN reference.listing l
+              ON l.listed_date IS NOT NULL
+             AND l.listed_date <= s.bucket_date
+             AND (l.delisted_date IS NULL OR s.bucket_date < l.delisted_date)
+            GROUP BY
+                s.earliest_listed_date,
+                s.effective_start_date,
+                s.effective_end_date,
+                s.idx,
+                s.bucket_date
+            ORDER BY s.idx ASC
+        """
+        async with (
+            translate_pg_errors(),
+            self._conn.cursor(row_factory=pydantic_row(TimelineDensityRow)) as cur,
+        ):
+            await cur.execute(
+                query,
+                {
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "buckets": buckets,
+                },
             )
             return await cur.fetchall()

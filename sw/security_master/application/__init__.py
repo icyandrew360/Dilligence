@@ -26,6 +26,8 @@ from sw.security_master.application.dto import (
     UniverseMember,
     UniverseRangeMember,
     UniverseSnapshot,
+    UniverseTimeline,
+    UniverseTimelineBucket,
 )
 from sw.security_master.application.lineage_service import LineageService
 from sw.security_master.application.resolution_service import ResolutionService
@@ -56,4 +58,6 @@ __all__ = [
     "UniverseRangeMember",
     "UniverseService",
     "UniverseSnapshot",
+    "UniverseTimeline",
+    "UniverseTimelineBucket",
 ]

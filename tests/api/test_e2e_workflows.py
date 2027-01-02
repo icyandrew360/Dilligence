@@ -269,6 +269,7 @@ async def test_openapi_schema_complete_contract() -> None:
         ("GET", "/api/v1/universe"),
         ("GET", "/api/v1/universe/range"),
         ("GET", "/api/v1/universe/diff"),
+        ("GET", "/api/v1/universe/timeline"),
         # Corporate Actions & Lifecycle Maintenance
         ("POST", "/api/v1/corporate-actions/apply"),
         ("POST", "/api/v1/corporate-actions/replay"),
@@ -284,6 +285,8 @@ async def test_openapi_schema_complete_contract() -> None:
     assert "FilingUpsertResponse" in schemas
     assert "IssuerSummaryResponse" in schemas
     assert "IssuerSummaryPageResponse" in schemas
+    assert "UniverseTimelineBucketResponse" in schemas
+    assert "UniverseTimelineResponse" in schemas
 
     # PUT filing documents both 200 and 201
     put_responses = spec["paths"]["/api/v1/filings/by-accession/{accession_number}"]["put"][

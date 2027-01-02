@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any, Self
 from uuid import UUID
 
@@ -14,6 +14,8 @@ from sw.security_master.application.dto import (
     UniverseMember,
     UniverseRangeMember,
     UniverseSnapshot,
+    UniverseTimeline,
+    UniverseTimelineBucket,
 )
 from sw.security_master.domain.enums import UniverseGrain
 from sw.security_master.domain.exceptions import InvalidQueryError
@@ -228,4 +230,47 @@ class UniverseService:
             added=added,
             removed=removed,
             retained_count=retained_count,
+        )
+
+    async def get_universe_timeline(
+        self,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        *,
+        buckets: int = 48,
+        grain: UniverseGrain = UniverseGrain.LISTING,
+    ) -> UniverseTimeline:
+        """Return bucketed survivorship-bias-free active listing/instrument counts over time."""
+        effective_end = end_date if end_date is not None else datetime.now(UTC).date()
+        if buckets < 12 or buckets > 120:
+            raise InvalidQueryError(f"buckets ({buckets}) must be between 12 and 120")
+        if start_date is not None and start_date > effective_end:
+            raise InvalidQueryError(
+                f"start_date ({start_date}) cannot be after end_date ({effective_end})"
+            )
+
+        async with self._read_uow(repeatable_read=True) as uow:
+            rows = await uow.universe_queries.query_timeline_density(
+                start_date=start_date,
+                end_date=effective_end,
+                buckets=buckets,
+                grain=grain,
+            )
+
+        first = rows[0]
+        bucket_items = tuple(
+            UniverseTimelineBucket(
+                bucket_date=row.bucket_date,
+                active_count=row.active_count,
+            )
+            for row in rows
+        )
+        max_active_count = max((bucket.active_count for bucket in bucket_items), default=0)
+        return UniverseTimeline(
+            start_date=first.start_date,
+            end_date=first.end_date,
+            earliest_listed_date=first.earliest_listed_date,
+            max_active_count=max_active_count,
+            grain=grain,
+            buckets=bucket_items,
         )
