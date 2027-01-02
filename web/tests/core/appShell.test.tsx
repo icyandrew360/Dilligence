@@ -336,4 +336,59 @@ describe('FE-02: App Shell, Point-in-Time Context & System Health Drawer', () =>
     expect(withPreservedAsOf('/issuers?status=active', null)).toBe('/issuers?status=active');
     expect(withPreservedAsOf('/issuers', 'invalid-date')).toBe('/issuers');
   });
+
+  it('ICY-21: removes Security Master subtitle, aligns masthead in a shared header grid row with TimeMachineBar, and supports mobile drawer toggle', async () => {
+    server.use(http.get('/health', () => HttpResponse.json(HEALTHY_RESPONSE, { status: 200 })));
+
+    renderAppAt(['/filings?as_of=2022-06-30']);
+    expect(
+      await screen.findByRole('heading', { name: /Regulatory Filings Archive/i }),
+    ).toBeInTheDocument();
+
+    // Desktop masthead renders Dilligence. without the redundant "Security Master" subtitle
+    const masthead = screen.getByTestId('sidebar-masthead');
+    const wordmarkLink = within(masthead).getByRole('link', { name: 'Dilligence.' });
+    expect(wordmarkLink).toHaveAttribute('href', '/universe?as_of=2022-06-30');
+    expect(within(masthead).queryByText(/Security Master/i)).not.toBeInTheDocument();
+
+    // Masthead and TimeMachineBar share the same CSS Grid container & bottom border class
+    // without a fixed h-[84px] lock that would desync their bottom borders
+    const shellGrid = screen.getByTestId('app-shell-grid');
+    const banner = screen.getByRole('banner');
+    expect(shellGrid.className).toContain('grid');
+    expect(shellGrid.className).toContain('lg:grid-cols-[16rem_minmax(0,1fr)]');
+    expect(masthead.parentElement).toBe(shellGrid);
+    expect(banner.parentElement).toBe(shellGrid);
+    expect(masthead).toHaveClass('border-b', 'border-rule-strong/30', 'min-h-[84px]');
+    expect(masthead).not.toHaveClass('h-[84px]');
+    expect(banner).toHaveClass('border-b', 'border-rule-strong/30');
+
+    // Sticky desktop sidebar navigation remains intact
+    const primaryAside = screen.getByRole('complementary', { name: /Primary navigation/i });
+    expect(primaryAside.parentElement).toBe(shellGrid);
+    expect(primaryAside.querySelector('.sticky')).not.toBeNull();
+
+    // Mobile drawer toggle opens a complete SidebarNav without "Security Master" subtitle
+    // and with the close button accessible
+    fireEvent.click(screen.getByRole('button', { name: /Open navigation menu/i }));
+    const closeButton = screen.getByRole('button', { name: /Close navigation menu/i });
+    const mobileMasthead = closeButton.closest('[data-testid="sidebar-masthead"]');
+    expect(mobileMasthead).not.toBeNull();
+    expect(
+      within(mobileMasthead as HTMLElement).getByRole('link', { name: 'Dilligence.' }),
+    ).toBeInTheDocument();
+    expect(
+      within(mobileMasthead as HTMLElement).queryByText(/Security Master/i),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(closeButton);
+    expect(screen.queryByRole('button', { name: /Close navigation menu/i })).not.toBeInTheDocument();
+
+    // Clicking the Dilligence. wordmark navigates to /universe while preserving ?as_of
+    fireEvent.click(wordmarkLink);
+    expect(
+      await screen.findByRole('heading', { name: /Point-in-Time Equity Universe/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('location-observer')).toHaveTextContent('/universe?as_of=2022-06-30');
+  });
 });

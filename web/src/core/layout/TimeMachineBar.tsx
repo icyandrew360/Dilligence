@@ -83,7 +83,7 @@ export function TimeMachineBar({
   return (
     <header
       data-pit-mode={isHistorical ? 'historical' : 'live'}
-      className={`relative border-b border-rule-strong/30 transition-colors duration-200 ${
+      className={`relative flex min-w-0 flex-col justify-center border-b border-rule-strong/30 transition-colors duration-200 ${
         isHistorical ? 'bg-pit-wash' : 'bg-vellum'
       }`}
     >

@@ -8,7 +8,11 @@ import {
   type ServiceProbeSample,
 } from './HealthStatusDrawer';
 import { SIDEBAR_CHAPTERS } from './navConfig';
-import { SidebarNav } from './SidebarNav';
+import {
+  SidebarMasthead,
+  SidebarNav,
+  SidebarNavigationBody,
+} from './SidebarNav';
 import { TimeMachineBar } from './TimeMachineBar';
 
 const MAX_PROBE_HISTORY = 24;
@@ -161,20 +165,13 @@ export function AppShell({
   }, []);
 
   return (
-    <div className="flex min-h-screen bg-vellum text-ink-primary">
+    <div className="min-h-screen bg-vellum text-ink-primary">
       <a
         href="#main-workspace"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:border focus:border-ink-primary focus:bg-ivory focus:px-3 focus:py-2 focus:text-xs focus:font-medium"
       >
         Skip to main content
       </a>
-
-      {/* Desktop persistent editorial sidebar */}
-      <div className="hidden lg:block lg:shrink-0">
-        <div className="sticky top-0 h-screen">
-          <SidebarNav />
-        </div>
-      </div>
 
       {/* Mobile slide-over sidebar */}
       {isMobileMenuOpen ? (
@@ -193,8 +190,19 @@ export function AppShell({
         </div>
       ) : null}
 
-      {/* Main column: Archival Top Bar + Workspace Outlet */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      {/*
+        Shared 2x2 desktop grid couples the SidebarMasthead and TimeMachineBar
+        into the exact same auto-sized header row so their bottom borders form
+        one continuous horizontal hairline at every viewport width and mode.
+      */}
+      <div
+        data-testid="app-shell-grid"
+        className="grid min-h-screen grid-cols-1 grid-rows-[auto_1fr] lg:grid-cols-[16rem_minmax(0,1fr)]"
+      >
+        {/* Row 1, Col 1 (desktop): Editorial Masthead */}
+        <SidebarMasthead className="hidden border-r border-rule-strong/30 lg:flex" />
+
+        {/* Row 1, Col 2 (full width on <lg): Archival Top Bar */}
         <TimeMachineBar
           healthSnapshot={healthQuery.data}
           healthLoading={healthQuery.isLoading}
@@ -205,9 +213,20 @@ export function AppShell({
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
         />
 
+        {/* Row 2, Col 1 (desktop): Sticky Editorial Sidebar Navigation */}
+        <aside
+          aria-label="Primary navigation"
+          className="hidden border-r border-rule-strong/30 bg-vellum text-ink-primary lg:block"
+        >
+          <div className="sticky top-0 flex max-h-screen flex-col">
+            <SidebarNavigationBody />
+          </div>
+        </aside>
+
+        {/* Row 2, Col 2 (full width on <lg): Workspace Outlet */}
         <main
           id="main-workspace"
-          className="flex-1 bg-vellum px-6 py-8 sm:px-10"
+          className="min-w-0 bg-vellum px-6 py-8 sm:px-10"
         >
           {children ?? <Outlet />}
         </main>
