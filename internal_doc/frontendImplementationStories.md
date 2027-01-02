@@ -2,7 +2,11 @@
 
 > [!IMPORTANT]
 > **How to use this document in a new chat session:**
-> Hand a fresh agent **Section 1 (Architecture & Cohesion Contract)**, the **Visual Design Reference** ([`internal_doc/design/helveticaArchiveDesignSystem.md`](design/helveticaArchiveDesignSystem.md) + [`helvetica_archive_fe02_reference.jpg`](design/helvetica_archive_fe02_reference.jpg)), plus **one Story (e.g., `FE-07`)**. Every story specifies its exact dependencies, backend endpoints, file paths, reusable components to consume vs. create, cache invalidation rules, edge cases, and acceptance criteria so work across separate chats stays cohesive.
+> Hand a fresh agent **Section 1 (Architecture & Cohesion Contract)**, the **Visual Design Reference** ([`internal_doc/design/helveticaArchiveDesignSystem.md`](design/helveticaArchiveDesignSystem.md) + [`helvetica_archive_fe02_reference.jpg`](design/helvetica_archive_fe02_reference.jpg)), plus **one Story (e.g., `FE-07`)**. Every story specifies its exact Linear issue ID, dependencies, backend endpoints, file paths, reusable components to consume vs. create, cache invalidation rules, edge cases, and acceptance criteria so work across separate chats stays cohesive.
+>
+> **Linear Tracking (`Dilligence Frontend` · Team `IcyAndrew` / `ICY`):**
+> - **When starting a story:** Move its Linear issue (`ICY-XX`) to **In Progress**.
+> - **When completing a story:** After all acceptance criteria and tests pass, update this document (`[COMPLETED]` heading suffix, `* **Status**: Completed`, and Section 2 Mermaid `completed` class), move the Linear issue to **Done** (checking off acceptance criteria or posting a brief summary comment), and promote any newly unblocked downstream issues from **Backlog** to **Todo**.
 
 ---
 
@@ -170,6 +174,7 @@ flowchart TD
 ---
 
 #### BE-01: Frontend-Readiness Backend Prerequisites (CORS, Issuer Summaries & Pagination Headers) [COMPLETED]
+* **Linear Issue**: `ICY-2`
 * **Status**: Completed
 * **Depends on**: None (small, non-breaking backend prerequisite for `FE-01`, `FE-04`, `FE-05`, `FE-14`, `FE-15`)
 * **Goal**: Make the FastAPI server browser-ready and eliminate N+1 directory queries / blind offset pagination without breaking any existing API routes, schemas, or integration tests.
@@ -205,6 +210,7 @@ flowchart TD
 ---
 
 #### FE-01: Frontend Workspace Scaffold, OpenAPI Typegen & Typed HTTP Client [COMPLETED]
+* **Linear Issue**: `ICY-3`
 * **Status**: Completed
 * **Depends on**: `BE-01` (recommended first so OpenAPI schema includes `/issuers/summaries` and CORS is active; can also start in parallel using Vite proxy)
 * **Goal**: Establish the `web/` workspace, build/test toolchain, automated OpenAPI type generation from FastAPI, typed HTTP client with RFC 9457 error parsing, and ESLint architectural boundaries.
@@ -232,6 +238,7 @@ flowchart TD
 ---
 
 #### FE-02: Application Shell, Global Point-in-Time ("Time Machine") Context & System Health Drawer [COMPLETED]
+* **Linear Issue**: `ICY-4`
 * **Status**: Completed
 * **Depends on**: `FE-01`
 * **Goal**: Build the persistent navigation layout, URL-synced global `as_of` date context, read/curate workspace mode switch, and live backend health monitor.
@@ -259,6 +266,7 @@ flowchart TD
 ---
 
 #### FE-03: Shared Domain Design System & Temporal UI Primitives [COMPLETED]
+* **Linear Issue**: `ICY-5`
 * **Status**: Completed
 * **Depends on**: `FE-01`
 * **Goal**: Create the reusable cross-feature UI component library tailored to bi-temporal Security Master data so every downstream story shares consistent visual semantics and behavior.
@@ -293,6 +301,7 @@ flowchart TD
 ---
 
 #### FE-04: Global Quick-Jump Command Palette (`Cmd+K`) [COMPLETED]
+* **Linear Issue**: `ICY-6`
 * **Status**: Completed
 * **Depends on**: `FE-02`, `FE-03`
 * **Goal**: Provide instant universal lookup from anywhere in the app to jump directly to an Issuer, Instrument, or Listing using any external identifier, ticker, CIK, or company name.
@@ -322,6 +331,7 @@ flowchart TD
 ---
 
 #### FE-05: Issuer Directory, Detail Overview & Temporal History Timeline (Read-Only)
+* **Linear Issue**: `ICY-7`
 * **Depends on**: `BE-01`, `FE-02`, `FE-03`
 * **Goal**: Enable browsing, searching, and inspecting Issuers alongside their full SCD2 legal name, CIK, and country history.
 * **Backend Endpoints**:
@@ -349,6 +359,7 @@ flowchart TD
 ---
 
 #### FE-06: Issuer & Temporal History Curation Workflows
+* **Linear Issue**: `ICY-10`
 * **Depends on**: `FE-05`
 * **Goal**: Provide full data-steward creation, status update, and SCD2 temporal maintenance workflows for Issuers and Issuer History.
 * **Backend Endpoints**:
@@ -377,6 +388,7 @@ flowchart TD
 ---
 
 #### FE-07: Instrument Workbench & Security Identifier Lifecycle
+* **Linear Issue**: `ICY-11`
 * **Depends on**: `FE-05`
 * **Goal**: Display and curate financial instruments under an issuer, primary-instrument designation, and temporal instrument-level identifiers (`ISIN`, `CUSIP`, `FIGI_COMPOSITE`).
 * **Backend Endpoints**:
@@ -412,6 +424,7 @@ flowchart TD
 ---
 
 #### FE-08: Exchange Listings, Temporal Tickers, Listing Identifiers & Delist Wizard
+* **Linear Issue**: `ICY-14`
 * **Depends on**: `FE-07`
 * **Goal**: Display and curate exchange listings, primary-listing promotion, atomic delisting with cascading closures, temporal ticker timelines, and venue-level identifiers (`SEDOL`, `RIC`, `BBG_TICKER`, `FIGI_EXCHANGE`).
 * **Backend Endpoints**:
@@ -453,6 +466,7 @@ flowchart TD
 ---
 
 #### FE-09: Single-Security PIT Resolution Studio & Cross-Exchange Disambiguator
+* **Linear Issue**: `ICY-8`
 * **Depends on**: `FE-02`, `FE-03`
 * **Goal**: Give researchers an interactive tool to resolve a Ticker, multi-scheme Identifier, or SEC CIK at any historical date into canonical internal UUIDs and PIT context.
 * **Backend Endpoints**:
@@ -481,6 +495,7 @@ flowchart TD
 ---
 
 #### FE-10: Batch Resolution Workbench (CSV Upload / Paste-In)
+* **Linear Issue**: `ICY-12`
 * **Depends on**: `FE-09`
 * **Goal**: Enable high-throughput PIT resolution of up to 1,000 tickers or mixed-scheme identifiers in a single workflow with match-rate analytics and CSV/JSON export.
 * **Backend Endpoints**:
@@ -503,6 +518,7 @@ flowchart TD
 ---
 
 #### FE-11: Survivorship-Bias-Free Universe Explorer, Range View & Diff Lab
+* **Linear Issue**: `ICY-9`
 * **Depends on**: `FE-02`, `FE-03` (and optionally shares `PreferredExchangesInput` from `FE-09`)
 * **Goal**: Provide quantitative researchers with survivorship-bias-free universe construction, historical range auditing, and two-date turnover/diff comparison.
 * **Backend Endpoints**:
@@ -535,6 +551,7 @@ flowchart TD
 ---
 
 #### FE-12: Interactive Lineage DAG Viewer, Path Breakdown & Effective Holdings Simulator
+* **Linear Issue**: `ICY-15`
 * **Depends on**: `FE-07`
 * **Goal**: Visualize multi-hop corporate-action lineage graphs, trace cumulative conversion/spinoff ratios, and simulate what economic holdings an investor ends up with at a future `as_of` date.
 * **Backend Endpoints**:
@@ -567,6 +584,7 @@ flowchart TD
 ---
 
 #### FE-13: Lineage Edge Curation Drawer
+* **Linear Issue**: `ICY-17`
 * **Depends on**: `FE-12`
 * **Goal**: Allow curators to manually create, inspect, and update corporate-action lineage edges directly from the Lineage Explorer.
 * **Backend Endpoints**:
@@ -589,6 +607,7 @@ flowchart TD
 ---
 
 #### FE-14: Regulatory Filings Browser, Timestamp PIT Filter & Filing Curation
+* **Linear Issue**: `ICY-13`
 * **Depends on**: `BE-01`, `FE-05`
 * **Goal**: Expose issuer regulatory filing histories with exact second-level `accepted_at` PIT filtering, direct SEC accession lookup, and filing create/upsert/edit workflows.
 * **Backend Endpoints**:
@@ -623,6 +642,7 @@ flowchart TD
 ---
 
 #### FE-15: Corporate Action Audit Ledger, Quarantine Queue & Entity History Tab
+* **Linear Issue**: `ICY-18`
 * **Depends on**: `BE-01`, `FE-03`, `FE-05`, `FE-07`, `FE-08`
 * **Goal**: Provide full observability over every corporate action processed by the platform, a dedicated Quarantine/Error triage queue, and entity-scoped audit trails embedded on Issuer, Instrument, and Listing pages.
 * **Backend Endpoints**:
@@ -648,6 +668,7 @@ flowchart TD
 ---
 
 #### FE-16: Single Corporate Action Wizard (12 Event Types) & Batch Replay Workbench
+* **Linear Issue**: `ICY-20`
 * **Depends on**: `FE-15`
 * **Goal**: Build an operator-safe workflow for applying individual corporate actions across all 12 discriminated event types with Dry-Run previews, plus a chronological Batch Replay runner for up to 1,000 events.
 * **Backend Endpoints**:
@@ -681,6 +702,7 @@ flowchart TD
 ---
 
 #### BE-02: Historical Listing Timeline Density Endpoint
+* **Linear Issue**: `ICY-16`
 * **Depends on**: None (additive backend endpoint powering `FE-17`)
 * **Goal**: Expose a fast, survivorship-bias-free aggregate endpoint returning bucketed historical active listing (or instrument) counts from the earliest recorded listing through the current date so the global `TimeMachineBar` archival frieze reflects real Security Master history and automatically advances as years pass.
 * **Backend Endpoints Added**:
@@ -712,6 +734,7 @@ flowchart TD
 ---
 
 #### FE-17: Dynamic Time Machine Archival Frieze, Hover Tooltips & Click-to-Jump Scrubber
+* **Linear Issue**: `ICY-19`
 * **Depends on**: `BE-02`, `FE-02`
 * **Goal**: Replace the static `2000–2027` decorative bar array in `TimeMachineBar` with real historical listing-density data from `GET /api/v1/universe/timeline`, dynamic year labels that advance automatically as years progress, hover/focus tooltips showing exact bucket counts, and click-to-jump Point-in-Time scrubbing.
 * **Backend Endpoints**:
