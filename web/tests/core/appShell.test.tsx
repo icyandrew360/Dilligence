@@ -78,6 +78,9 @@ describe('FE-02: App Shell, Point-in-Time Context & System Health Drawer', () =>
           headers: { 'X-Request-ID': 'req-pit-nav' },
         }),
       ),
+      http.get('/api/v1/issuers/summaries', () =>
+        HttpResponse.json({ items: [], total: 0, limit: 25, offset: 0 }),
+      ),
     );
 
     renderAppAt(['/universe?tab=diff']);
@@ -299,8 +302,10 @@ describe('FE-02: App Shell, Point-in-Time Context & System Health Drawer', () =>
   it('exposes Platform Roadmap forthcoming items as disabled and opens Quick Jump via Cmd+K', async () => {
     server.use(http.get('/health', () => HttpResponse.json(HEALTHY_RESPONSE, { status: 200 })));
 
-    renderAppAt(['/issuers']);
-    expect(await screen.findByRole('heading', { name: /Issuer Directory/i })).toBeInTheDocument();
+    renderAppAt(['/filings']);
+    expect(
+      await screen.findByRole('heading', { name: /Regulatory Filings Archive/i }),
+    ).toBeInTheDocument();
 
     // Roadmap items exist and are disabled
     const roadmap = screen.getByRole('region', { name: /Platform Roadmap/i });

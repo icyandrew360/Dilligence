@@ -445,6 +445,20 @@ describe('FE-04: Global Quick-Jump Command Palette (Cmd+K / Ctrl+K)', () => {
         summaryCalled = true;
         return HttpResponse.json(APPLE_SUMMARY_PAGE);
       }),
+      http.get(`/api/v1/issuers/${APPLE_ISSUER_ID}`, () =>
+        HttpResponse.json({
+          issuer_id: APPLE_ISSUER_ID,
+          status: 'active',
+          created_at: '2020-01-01T00:00:00Z',
+          updated_at: '2024-01-01T00:00:00Z',
+        }),
+      ),
+      http.get(`/api/v1/issuers/${APPLE_ISSUER_ID}/history`, () =>
+        HttpResponse.json([]),
+      ),
+      http.get(`/api/v1/issuers/${APPLE_ISSUER_ID}/history/active`, () =>
+        problem404('No active history'),
+      ),
     );
 
     renderAppAt(['/universe']);

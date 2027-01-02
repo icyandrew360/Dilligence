@@ -154,7 +154,7 @@ flowchart TD
     FE15 --> FE16["FE-16: CA 12-Type Wizard & Batch Replay"]
 
     classDef completed fill:#E6F4EA,stroke:#0F766E,color:#1C1B18,stroke-width:2px
-    class BE01,FE01,FE02,FE03,FE04 completed
+    class BE01,FE01,FE02,FE03,FE04,FE05 completed
 ```
 
 > [!TIP]
@@ -330,8 +330,9 @@ flowchart TD
 
 ---
 
-#### FE-05: Issuer Directory, Detail Overview & Temporal History Timeline (Read-Only)
+#### FE-05: Issuer Directory, Detail Overview & Temporal History Timeline (Read-Only) [COMPLETED]
 * **Linear Issue**: `ICY-7`
+* **Status**: Completed
 * **Depends on**: `BE-01`, `FE-02`, `FE-03`
 * **Goal**: Enable browsing, searching, and inspecting Issuers alongside their full SCD2 legal name, CIK, and country history.
 * **Backend Endpoints**:

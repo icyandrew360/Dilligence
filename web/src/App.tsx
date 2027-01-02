@@ -3,6 +3,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react
 import { PointInTimeProvider, usePointInTime, withPreservedAsOf } from '@/core/context/PointInTimeContext';
 import { AppShell } from '@/core/layout/AppShell';
 import type { FeaturePlaceholderPageProps } from '@/core/layout/FeaturePlaceholderPage';
+import { IssuerDetailPage, IssuersListPage } from '@/features/issuers';
 import { CommandPalette } from '@/features/search';
 
 const LazyFeaturePlaceholderPage = lazy(
@@ -95,31 +96,8 @@ export function AppRoutes({
           />
 
           {/* 02 Issuers, Instruments & Listings */}
-          <Route
-            path="issuers"
-            element={
-              <LazyPlaceholderRoute
-                chapter="02"
-                title="Issuer Directory"
-                subtitle="Browse, search, and curate canonical corporate issuers with full SCD2 legal name, CIK, and domicile history."
-                storyCode="FE-05 / FE-06"
-                supportsCuration
-              />
-            }
-          />
-          <Route
-            path="issuers/:issuerId"
-            element={
-              <LazyPlaceholderRoute
-                chapter="02"
-                title="Issuer Dossier"
-                subtitle="Point-in-time issuer overview, SCD2 history timeline, issued instruments, regulatory filings, and corporate actions."
-                storyCode="FE-05 / FE-06"
-                plannedTabs={['history', 'instruments', 'filings', 'corporate-actions']}
-                supportsCuration
-              />
-            }
-          />
+          <Route path="issuers" element={<IssuersListPage />} />
+          <Route path="issuers/:issuerId" element={<IssuerDetailPage />} />
           <Route
             path="instruments/:instrumentId"
             element={
